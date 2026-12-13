@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+/* Default colours (the "Ocean" theme). Settings > Customize and dark mode change these at run time: see theme.js. */
+@theme {
+  --color-brand-50: #eef2f6;
+  --color-brand-100: #dce5ee;
+  --color-brand-200: #bccbda;
+  --color-brand-600: #4a6783;
+  --color-brand-700: #3d566f;
+}
+:root {
+  --btn-bg: #4a6783; --btn-bg-hover: #3d566f; --btn-fg: #ffffff; --btn-border: #4a6783;
+  --btn-radius: 6px; --pad-y: 0.55rem; --btn-pad-y: 0.4rem;
+  --header-bg: #243447; --header-fg: #ffffff; --header-hover: rgb(255 255 255 / .12); --header-active: rgb(255 255 255 / .2);
+  --login-from: #243447; --login-to: #4a6783;
+  --pop-a: #2f86b3; --pop-b: #6b74c9; --btn-image: none; --btn-glow: 0 6px 16px -6px #4a678399; --header-image: none;
+}
+/* Status and message colours that must stay readable on a dark background. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-red-50: #4a2030; --color-red-600: #ff8fa3; --color-red-800: #ffb3c0;
+  --color-green-50: #11392d; --color-green-800: #6ee7b7;
+  --color-amber-700: #fcd34d; --color-teal-700: #5eead4;
+}
+
+@layer base {
+  *, ::before, ::after { border-color: var(--color-slate-200); }
+  html { -webkit-font-smoothing: antialiased; }
+  body { color: var(--color-slate-800); min-height: 100vh; background-color: var(--color-slate-50); }
+  :focus-visible { outline: 2px solid var(--color-brand-600); outline-offset: 2px; }
+  tbody tr:hover > td { background: color-mix(in srgb, var(--color-brand-600) 8%, transparent); }
+  ::selection { background: color-mix(in srgb, var(--color-brand-600) 30%, transparent); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--color-slate-300); border-radius: 9999px; border: 2px solid var(--color-slate-50); }
+}
+
+@utility btn { @apply cursor-pointer border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-brand-600/50 hover:bg-brand-50 hover:text-brand-700 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none; border-radius: var(--btn-radius); padding-block: var(--btn-pad-y); }
+@utility btn-primary { @apply cursor-pointer border px-3.5 text-sm font-semibold transition active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none; border-radius: var(--btn-radius); padding-block: var(--btn-pad-y); background-color: var(--btn-bg); background-image: var(--btn-image); color: var(--btn-fg); border-color: var(--btn-border); box-shadow: var(--btn-glow); &:hover:not(:disabled) { background-color: var(--btn-bg-hover); filter: brightness(1.06); } }
+@utility btn-danger { @apply cursor-pointer border border-red-600 bg-red-600 px-3.5 text-sm font-semibold text-white transition hover:bg-red-700 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40; border-radius: var(--btn-radius); padding-block: var(--btn-pad-y); }
+@utility input { @apply w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 hover:border-slate-400 focus:border-brand-600 focus:ring-4 focus:ring-brand-600/20 disabled:bg-slate-50 disabled:text-slate-500; }
+@utility card { @apply rounded-xl border border-slate-200 bg-white p-4; box-shadow: 0 1px 2px rgb(15 23 42 / .05); }
+@utility th { @apply bg-slate-50 px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500; border-bottom: 1px solid var(--color-slate-200); }
+@utility td { @apply px-3 align-top text-sm; padding-block: var(--pad-y); }
+@utility label-text { @apply block text-sm font-medium text-slate-700; }
+@utility hint { @apply text-xs text-slate-500; }
+/* Plain stat tile: set --tile to the colour of the thin left edge. */
+@utility tile { @apply rounded-lg border border-slate-200 bg-white p-4; border-left: 4px solid var(--tile, var(--color-slate-300)); }
+html[data-theme="dark"] .card, html[data-theme="dark"] .tile { box-shadow: none; }

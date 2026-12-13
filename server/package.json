@@ -1,0 +1,19 @@
+{
+  "name": "testdeck-server",
+  "version": "1.5.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "seed": "node src/seed.js",
+    "reset-admin": "node src/reset-admin.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "express": "^4.21.0",
+    "mssql": "^11.0.0",
+    "ldapts": "^7.2.0",
+    "nodemailer": "^6.9.15"
+  }
+}

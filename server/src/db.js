@@ -1,0 +1,78 @@
+import './env.js';
+import sql from 'mssql';
+import { readdir, readFile } from 'node:fs/promises';
+
+const e = process.env;
+export const DB_NAME = e.MSSQL_DATABASE || 'testdeck';
+const config = (database) => ({
+  server: e.MSSQL_SERVER || 'localhost',
+  ...(e.MSSQL_INSTANCE ? {} : { port: Number(e.MSSQL_PORT || 1433) }),
+  user: e.MSSQL_USER || 'sa',
+  password: e.MSSQL_PASSWORD || '',
+  database,
+  options: { encrypt: e.MSSQL_ENCRYPT === 'true', trustServerCertificate: true, ...(e.MSSQL_INSTANCE ? { instanceName: e.MSSQL_INSTANCE } : {}) },
+  pool: { max: 10 },
+  requestTimeout: 60000,
+});
+export const describeConnection = () =>
+  `${e.MSSQL_USER || 'sa'}@${e.MSSQL_SERVER || 'localhost'}${e.MSSQL_INSTANCE ? '\\' + e.MSSQL_INSTANCE : ':' + (e.MSSQL_PORT || 1433)}/${DB_NAME}`;
+
+let pool;
+
+// Statements use @p1, @p2 ... and take a plain array of values.
+class Conn {
+  constructor(target) { this.target = target; }
+  async query(text, params = []) {
+    const req = new sql.Request(this.target);
+    params.forEach((v, i) => req.input(`p${i + 1}`, v === undefined ? null : v));
+    const res = await req.query(text);
+    return { rows: res.recordset || [], rowCount: res.rowsAffected?.[0] ?? 0 };
+  }
+}
+
+// Writes run in a transaction; the user id goes into SESSION_CONTEXT for the audit triggers.
+export async function tx(user, fn) {
+  const t = new sql.Transaction(pool);
+  await t.begin();
+  try {
+    await new sql.Request(t).input('u', sql.NVarChar(60), user || 'system').query("EXEC sp_set_session_context N'appUser', @u");
+    const out = await fn(new Conn(t));
+    await t.commit();
+    return out;
+  } catch (err) {
+    try { await t.rollback(); } catch { /* already rolled back */ }
+    throw err;
+  }
+}
+// Plain reads skip the transaction.
+export const query = (text, params, user) =>
+  /^\s*;?\s*(SELECT|WITH)\b/i.test(text) ? new Conn(pool).query(text, params) : tx(user, (c) => c.query(text, params));
+// For statements SQL Server refuses inside a transaction (BACKUP).
+export const direct = (text, params) => new Conn(pool).query(text, params);
+
+export async function connect() {
+  if (!/^[A-Za-z0-9_]+$/.test(DB_NAME)) throw new Error('MSSQL_DATABASE may only contain letters, digits and _');
+  const master = await new sql.ConnectionPool(config('master')).connect();
+  try {
+    const r = await master.request().input('n', sql.NVarChar(128), DB_NAME).query('SELECT DB_ID(@n) AS id');
+    if (r.recordset[0].id === null) { await master.request().batch(`CREATE DATABASE [${DB_NAME}]`); console.log(`Created database ${DB_NAME}`); }
+  } finally { await master.close(); }
+  pool = await new sql.ConnectionPool(config(DB_NAME)).connect();
+}
+
+// Runs db/migrations/*.sql once each, in name order. Add 002_something.sql to change the schema.
+export async function migrate() {
+  await pool.request().batch(`IF OBJECT_ID(N'schemaMigrations') IS NULL
+    CREATE TABLE schemaMigrations (name nvarchar(200) NOT NULL PRIMARY KEY, applied_at datetime2 NOT NULL DEFAULT SYSUTCDATETIME())`);
+  const dir = new URL('../../db/migrations/', import.meta.url);
+  for (const file of (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort()) {
+    const done = await pool.request().input('n', sql.NVarChar(200), file).query('SELECT 1 AS x FROM schemaMigrations WHERE name=@n');
+    if (done.recordset.length) continue;
+    const batches = (await readFile(new URL(file, dir), 'utf8')).split(/^\s*GO\s*$/im).map((b) => b.trim()).filter(Boolean);
+    for (const b of batches) await pool.request().batch(b);
+    await pool.request().input('n', sql.NVarChar(200), file).query('INSERT INTO schemaMigrations (name) VALUES (@n)');
+    console.log(`Applied ${file}`);
+  }
+}
+export const batch = (text) => pool.request().batch(text);
+export const errNumber = (err) => err?.number ?? err?.originalError?.info?.number;
