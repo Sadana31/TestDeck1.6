@@ -9,7 +9,7 @@ const TABLES = [
   ['applications', ['id']], ['modules', ['id']], ['testCases', ['id'], ['updated_at']], ['testSteps', ['id']],
   ['sprints', ['id']], ['sprintTestCases', ['sprint_id', 'test_case_id']], ['cycles', ['id']], ['results', ['id']],
   ['resultSteps', ['id']], ['attachments', ['id']], ['snapshotLog', ['id']],
-  ['testTypes', ['id']], ['testSuites', ['id']], ['testSuiteCases', ['suite_id', 'test_case_id']], ['sprintSuites', ['sprint_id', 'suite_id']],
+  ['projects', ['id']], ['userRoles', ['userid', 'role_name']], ['userProjects', ['userid', 'project_id']], ['userApps', ['userid', 'application_id']], ['testTypes', ['id']], ['testSuites', ['id']], ['testSuiteCases', ['suite_id', 'test_case_id']], ['sprintSuites', ['sprint_id', 'suite_id']],
   ['environments', ['id']], ['operatingSystems', ['id']], ['devices', ['id']],
 ];
 

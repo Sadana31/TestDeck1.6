@@ -1,10 +1,30 @@
 import './env.js';
-import sql from 'mssql';
+const e0 = process.env;
+// MSSQL_AUTH=windows logs in with the Windows account that runs TestDeck (integrated security, no password).
+// That needs the optional package msnodesqlv8 and the Microsoft ODBC driver; SQL logins use the pure JavaScript driver.
+export const WINDOWS_AUTH = String(e0.MSSQL_AUTH || 'sql').toLowerCase() === 'windows';
+let sql;
+if (WINDOWS_AUTH) {
+  try { sql = (await import('mssql/msnodesqlv8.js')).default; } catch (err) {
+    console.error('\nMSSQL_AUTH=windows needs the package msnodesqlv8. Run "npm install" in the server folder (see README, Windows login).');
+    console.error(err.message);
+    process.exit(1);
+  }
+} else sql = (await import('mssql')).default;
 import { readdir, readFile } from 'node:fs/promises';
 
 const e = process.env;
 export const DB_NAME = e.MSSQL_DATABASE || 'testdeck';
-const config = (database) => ({
+const hostPart = () => `${e.MSSQL_SERVER || 'localhost'}${e.MSSQL_INSTANCE ? '\\' + e.MSSQL_INSTANCE : ',' + Number(e.MSSQL_PORT || 1433)}`;
+const windowsConfig = (database) => ({
+  server: e.MSSQL_SERVER || 'localhost',
+  database,
+  driver: 'msnodesqlv8',
+  connectionString: `Driver={${e.MSSQL_ODBC_DRIVER || 'ODBC Driver 17 for SQL Server'}};Server=${hostPart()};Database=${database};Trusted_Connection=Yes;Encrypt=${e.MSSQL_ENCRYPT === 'true' ? 'Yes' : 'No'};TrustServerCertificate=Yes;`,
+  pool: { max: 10 },
+  requestTimeout: 60000,
+});
+const config = (database) => WINDOWS_AUTH ? windowsConfig(database) : ({
   server: e.MSSQL_SERVER || 'localhost',
   ...(e.MSSQL_INSTANCE ? {} : { port: Number(e.MSSQL_PORT || 1433) }),
   user: e.MSSQL_USER || 'sa',
@@ -15,7 +35,7 @@ const config = (database) => ({
   requestTimeout: 60000,
 });
 export const describeConnection = () =>
-  `${e.MSSQL_USER || 'sa'}@${e.MSSQL_SERVER || 'localhost'}${e.MSSQL_INSTANCE ? '\\' + e.MSSQL_INSTANCE : ':' + (e.MSSQL_PORT || 1433)}/${DB_NAME}`;
+  `${WINDOWS_AUTH ? 'Windows login (' + (e.USERDOMAIN ? e.USERDOMAIN + '\\' : '') + (e.USERNAME || 'current user') + ')' : e.MSSQL_USER || 'sa'}@${e.MSSQL_SERVER || 'localhost'}${e.MSSQL_INSTANCE ? '\\' + e.MSSQL_INSTANCE : ':' + (e.MSSQL_PORT || 1433)}/${DB_NAME}`;
 
 let pool;
 

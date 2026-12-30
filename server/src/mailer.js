@@ -88,3 +88,10 @@ export async function sendRunSummary(cycleId) {
   await sendMail(s, { to, subject: `[TestDeck] ${head}: ${summary.replace(/\s{2,}/g, ', ')}`.replace(/[\r\n]+/g, ' '), text, html });
   return to;
 }
+
+// "Forgot password": the new password goes only to the address stored for that user.
+export async function sendNewPassword(to, name, password) {
+  const s = await allSettings();
+  await sendMail(s, { to: [to], subject: '[TestDeck] Your new password',
+    text: `Hello ${name},\n\nYour TestDeck password was reset. Your new password is:\n\n${password}\n\nYou must choose a new password when you sign in. If you did not ask for this, tell your administrator.` });
+}

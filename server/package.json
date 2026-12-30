@@ -1,6 +1,6 @@
 {
   "name": "testdeck-server",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,5 +15,8 @@
     "mssql": "^11.0.0",
     "ldapts": "^7.2.0",
     "nodemailer": "^6.9.15"
+  },
+  "optionalDependencies": {
+    "msnodesqlv8": "^4.4.0"
   }
 }

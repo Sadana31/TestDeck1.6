@@ -1,5 +1,5 @@
 // Settings screens added in v1.4 (theme, sign-in, e-mail, environments/devices, users) and the user's own password change.
-import { clearUserFailures, endAllSessions, getRole, need, tokenOf, validUser } from './auth.js';
+import { clearAuthCache, clearUserFailures, endAllSessions, getRole, need, tokenOf, validUser } from './auth.js';
 import { query, tx } from './db.js';
 import { fail, wrap } from './middleware.js';
 import { M } from './messages.js';
@@ -149,18 +149,42 @@ export function adminRoutes(router) {
     res.json((await q(req, 'SELECT TOP 30 id, sent_at, to_addr, subject, status, message FROM mailLog ORDER BY id DESC')).rows)));
 
   // ---- users (local password or company directory)
-  router.get('/admin/users', admin, wrap(async (req, res) =>
-    res.json((await q(req, `SELECT userid, role_name, active, auth_type, display_name, email, must_change, created_at, last_login
-      FROM users ORDER BY userid`)).rows)));
+  router.get('/admin/users', admin, wrap(async (req, res) => {
+    const users = (await q(req, `SELECT userid, role_name, active, auth_type, display_name, email, must_change, created_at, last_login, access_mode FROM users ORDER BY userid`)).rows;
+    const roles = (await q(req, 'SELECT userid, role_name FROM userRoles')).rows;
+    const projects = (await q(req, 'SELECT userid, project_id FROM userProjects')).rows;
+    const apps = (await q(req, 'SELECT userid, application_id FROM userApps')).rows;
+    res.json(users.map((u) => ({ ...u,
+      role_names: [u.role_name, ...roles.filter((x) => x.userid === u.userid && x.role_name !== u.role_name).map((x) => x.role_name)],
+      project_ids: projects.filter((x) => x.userid === u.userid).map((x) => x.project_id),
+      app_ids: apps.filter((x) => x.userid === u.userid).map((x) => x.application_id) })));
+  }));
   const userFields = (b) => {
     const email = text(b.email, 200);
     if (email && !validAddress(email)) throw fail(400, 'That e-mail address is not valid');
     return [text(b.display_name, 100) || null, email || null];
   };
+  // Roles (first one = main role) and project / application access of a user.
+  const roleList = async (b) => {
+    const names = [...new Set((Array.isArray(b.role_names) && b.role_names.length ? b.role_names : [b.role_name]).map(String))];
+    for (const n of names) if (!(await getRole(n))) throw fail(400, M.roleInvalid);
+    return names;
+  };
+  const saveLinks = async (c, id, names, b) => {
+    const mode = ['all', 'projects', 'apps'].includes(b.access_mode) ? b.access_mode : 'all';
+    const ids = (v) => [...new Set((Array.isArray(v) ? v : []).map(Number))].filter(Boolean);
+    await c.query('DELETE FROM userRoles WHERE userid=@p1', [id]);
+    for (const n of names) await c.query('INSERT INTO userRoles (userid, role_name) VALUES (@p1,@p2)', [id, n]);
+    await c.query('DELETE FROM userProjects WHERE userid=@p1', [id]);
+    await c.query('DELETE FROM userApps WHERE userid=@p1', [id]);
+    if (mode === 'projects') for (const p of ids(b.project_ids)) await c.query('INSERT INTO userProjects (userid, project_id) SELECT @p1, id FROM projects WHERE id=@p2', [id, p]);
+    if (mode === 'apps') for (const a of ids(b.app_ids)) await c.query('INSERT INTO userApps (userid, application_id) SELECT @p1, id FROM applications WHERE id=@p2', [id, a]);
+    await c.query('UPDATE users SET access_mode=@p2 WHERE userid=@p1', [id, mode]);
+  };
   router.post('/admin/users', admin, wrap(async (req, res) => {
     const b = req.body || {};
     if (!validUser(b.userid)) throw fail(400, M.userInvalid);
-    if (!(await getRole(b.role_name || ''))) throw fail(400, M.roleInvalid);
+    const names = await roleList(b);
     const type = b.auth_type === 'ldap' ? 'ldap' : 'local';
     let hash = null;
     if (type === 'local') {
@@ -170,8 +194,11 @@ export function adminRoutes(router) {
     }
     const [name, email] = userFields(b);
     try {
-      await q(req, 'INSERT INTO users (userid, role_name, auth_type, password_hash, must_change, display_name, email) VALUES (@p1,@p2,@p3,@p4,@p5,@p6,@p7)',
-        [b.userid, b.role_name, type, hash, type === 'local' ? 1 : 0, name, email]);
+      await tx(req.user, async (c) => {
+        await c.query('INSERT INTO users (userid, role_name, auth_type, password_hash, must_change, display_name, email) VALUES (@p1,@p2,@p3,@p4,@p5,@p6,@p7)',
+          [b.userid, names[0], type, hash, type === 'local' ? 1 : 0, name, email]);
+        await saveLinks(c, b.userid, names, b);
+      });
     } catch (e) { throw e.number === 2627 || e.number === 2601 ? fail(409, M.userExists) : e; }
     res.status(201).json({ ok: true });
   }));
@@ -179,8 +206,8 @@ export function adminRoutes(router) {
     const b = req.body || {}, id = req.params.userid;
     const cur = (await q(req, 'SELECT role_name, auth_type FROM users WHERE userid=@p1', [id])).rows[0];
     if (!cur) throw fail(404, M.notFound);
-    if (!(await getRole(b.role_name || ''))) throw fail(400, M.roleInvalid);
-    if (id === req.user && (!b.active || b.role_name !== cur.role_name)) throw fail(409, M.selfLock);
+    const names = await roleList(b);
+    if (id === req.user && (!b.active || !names.includes('admin'))) throw fail(409, M.selfLock);
     const [name, email] = userFields(b);
     let hash = null;
     if (b.password) {
@@ -189,9 +216,13 @@ export function adminRoutes(router) {
       if (bad) throw fail(400, bad);
       hash = await hashPassword(b.password);
     }
-    await q(req, `UPDATE users SET role_name=@p2, active=@p3, display_name=@p4, email=@p5,
-      password_hash = ISNULL(@p6, password_hash), must_change = CASE WHEN @p6 IS NULL THEN must_change ELSE 1 END WHERE userid=@p1`,
-    [id, b.role_name, b.active ? 1 : 0, name, email, hash]);
+    await tx(req.user, async (c) => {
+      await c.query(`UPDATE users SET role_name=@p2, active=@p3, display_name=@p4, email=@p5,
+        password_hash = ISNULL(@p6, password_hash), must_change = CASE WHEN @p6 IS NULL THEN must_change ELSE 1 END WHERE userid=@p1`,
+      [id, names[0], b.active ? 1 : 0, name, email, hash]);
+      await saveLinks(c, id, names, b);
+    });
+    clearAuthCache();
     if (!b.active || hash) { await endAllSessions(id); clearUserFailures(id); }
     res.json({ ok: true });
   }));

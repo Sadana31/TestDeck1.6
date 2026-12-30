@@ -21,6 +21,29 @@ export async function getRole(name) {
   return role;
 }
 
+// A user can hold several roles: the permissions of all of them add up. users.role_name is the main role (landing page).
+export async function getUserRole(userid, primary) {
+  const key = 'u:' + userid;
+  if (cache.has(key)) return cache.get(key);
+  const extra = (await query('SELECT role_name FROM userRoles WHERE userid=@p1', [userid])).rows.map((x) => x.role_name);
+  const roles = (await Promise.all([...new Set([primary, ...extra])].map(getRole))).filter(Boolean);
+  if (!roles.length) return null;
+  const main = roles.find((x) => x.name === primary) || roles[0];
+  const merged = { name: main.name, label: roles.map((x) => x.label).join(', '), landing: main.landing, names: roles.map((x) => x.name), perms: [...new Set(roles.flatMap((x) => x.perms))] };
+  cache.set(key, merged);
+  return merged;
+}
+// null = the user sees every application; otherwise the list of application ids they may see.
+export async function allowedApps(userid, mode) {
+  if (mode === 'apps') return (await query('SELECT application_id AS id FROM userApps WHERE userid=@p1', [userid])).rows.map((x) => x.id);
+  if (mode === 'projects') return (await query('SELECT a.id FROM applications a JOIN userProjects p ON p.project_id=a.project_id WHERE p.userid=@p1', [userid])).rows.map((x) => x.id);
+  return null;
+}
+// SQL piece that limits a query to the user's applications, e.g. scopeSql(req, 't.application_id').
+export const scopeSql = (req, col) => (req.appIds ? ` AND ${col} IN (${req.appIds.length ? req.appIds.map(Number).join(',') : 'NULL'})` : '');
+// Testers only see the test cases assigned to them; people who manage runs (or admins) see everything.
+export const seesAllResults = (role) => role.perms.includes('settings') || role.perms.includes('sprint.write') || !role.perms.includes('execute');
+
 export const tokenOf = (req) => {
   const m = new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`).exec(req.get('cookie') || '');
   return m ? decodeURIComponent(m[1]) : '';
@@ -45,12 +68,13 @@ const ALLOWED_WHEN_MUST_CHANGE = ['/me', '/logout', '/change-password'];
 export const auth = async (req, res, next) => {
   try {
     const token = tokenOf(req);
-    const u = token ? (await query(`SELECT u.userid, u.role_name, u.active, u.must_change, u.auth_type, u.display_name, u.email
+    const u = token ? (await query(`SELECT u.userid, u.role_name, u.active, u.must_change, u.auth_type, u.display_name, u.email, u.access_mode
       FROM sessions s JOIN users u ON u.userid=s.userid WHERE s.token_hash=@p1 AND s.expires_at > SYSUTCDATETIME()`, [sha(token)])).rows[0] : null;
-    const role = u ? await getRole(u.role_name) : null;
+    const role = u ? await getUserRole(u.userid, u.role_name) : null;
     if (!u || !role) return res.status(401).json({ error: M.loginRequired });
     if (!u.active) return res.status(403).json({ error: M.userInactive });
     req.user = u.userid; req.role = role; req.account = u;
+    req.appIds = await allowedApps(u.userid, u.access_mode);
     if (u.must_change && !ALLOWED_WHEN_MUST_CHANGE.includes(req.path)) return res.status(403).json({ error: M.mustChange, code: 'MUST_CHANGE' });
     next();
   } catch (e) { next(e); }

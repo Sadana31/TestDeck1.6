@@ -1,6 +1,6 @@
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { auth, clearAuthCache, clearFailures, endSession, getRole, lockedFor, need, recordFailure, startSession, throttleKey, validUser } from './auth.js';
+import { auth, clearAuthCache, clearFailures, endAllSessions, endSession, getRole, getUserRole, lockedFor, need, scopeSql, seesAllResults, recordFailure, startSession, throttleKey, validUser } from './auth.js';
 import { adminRoutes } from './admin.js';
 import { ldapAuthenticate } from './ldap.js';
 import { notifyResult, sendRunSummary } from './mailer.js';
@@ -13,6 +13,8 @@ import { M } from './messages.js';
 import { buildWorkbook, casesToRows, exportHeaders, HEADERS, readRows, rowsToCases } from './excel.js';
 import { takeSnapshot } from './snapshots.js';
 import { runRoutes } from './runs.js';
+import { generatePassword, hashPassword } from './passwords.js';
+import { sendNewPassword } from './mailer.js';
 
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const LANDING = ['dashboard', 'test-cases', 'execution'];
@@ -20,7 +22,7 @@ const sum = (cond) => `SUM(CASE WHEN ${cond} THEN 1 ELSE 0 END)`;
 
 // Cycle status is derived from its results, so it can never drift out of sync.
 const CYCLES = `
-  SELECT c.id, c.sprint_id, c.cycle_no, c.created_at, s.name AS sprint, s.assignee, c.completed_at, s.completed_at AS run_completed_at,
+  SELECT c.id, c.code, s.code AS run_code, c.sprint_id, c.cycle_no, c.created_at, s.name AS sprint, s.assignee, c.completed_at, s.completed_at AS run_completed_at,
     CASE WHEN c.completed_at IS NOT NULL OR s.completed_at IS NOT NULL THEN 1 ELSE 0 END AS locked,
     COUNT(r.id) AS total,
     ${sum("r.status='Pass'")} AS pass, ${sum("r.status='Fail'")} AS fail, ${sum("r.status='Blocked'")} AS blocked,
@@ -29,7 +31,7 @@ const CYCLES = `
          WHEN ${sum("r.status <> 'Not Run'")} = 0 THEN 'Not Started'
          ELSE 'In Progress' END AS status
   FROM cycles c JOIN sprints s ON s.id=c.sprint_id LEFT JOIN results r ON r.cycle_id=c.id`;
-const GROUP = ' GROUP BY c.id, c.sprint_id, c.cycle_no, c.created_at, s.name, s.assignee, c.completed_at, s.completed_at ORDER BY c.id DESC';
+const GROUP = ' GROUP BY c.id, c.code, s.code, c.sprint_id, c.cycle_no, c.created_at, s.name, s.assignee, c.completed_at, s.completed_at ORDER BY c.id DESC';
 
 const TEST_CASES = `
   SELECT t.id, dbo.fnTcCode(t.id) AS tc_code, t.application_id, t.module_id, t.description, t.expected_result, t.status,
@@ -56,10 +58,11 @@ const removeFiles = (names) => Promise.all(names.map((n) => unlink(path.join(UPL
 const STEPS_OF_TC = 'SELECT id FROM testSteps WHERE test_case_id=@p1';
 const attachmentsOfSteps = (ids) => `test_step_id IN (${ids}) OR result_step_id IN (SELECT id FROM resultSteps WHERE test_step_id IN (${ids}))`;
 
-async function saveTestCase(c, id, b) {
+async function saveTestCase(c, id, b, req) {
   const description = String(b.description || '').trim();
   if (!description) throw fail(400, M.descRequired);
   if (!b.application_id) throw fail(400, M.appRequired);
+  if (req?.appIds && !req.appIds.includes(Number(b.application_id))) throw fail(403, M.noAppAccess);
   const vals = [b.application_id, b.module_id || null, description, b.expected_result || '', b.status || 'Draft', b.type_id || null];
   let tcId = id;
   if (id) {
@@ -67,7 +70,16 @@ async function saveTestCase(c, id, b) {
       status=@p5, type_id=@p6, updated_at=SYSUTCDATETIME() WHERE id=@p7`, [...vals, id]);
     if (!u.rowCount) throw fail(404, M.notFound);
   } else {
-    tcId = await insertId(c, 'INSERT INTO testCases (application_id,module_id,description,expected_result,status,type_id) VALUES (@p1,@p2,@p3,@p4,@p5,@p6)', vals);
+    // The prefix (default: the application's short form) only matters now, while the test case is added. The number counts up per prefix.
+    const app = (await c.query('SELECT short_code FROM applications WHERE id=@p1', [b.application_id])).rows[0];
+    if (!app) throw fail(400, M.appRequired);
+    const prefix = String(b.prefix || '').trim().toUpperCase() || app.short_code;
+    if (!/^[A-Z0-9]{1,10}$/.test(prefix)) throw fail(400, M.shortInvalid);
+    const digits = Number((await c.query(`SELECT setting_value FROM settings WHERE setting_key='tc_digits'`)).rows[0]?.setting_value) || 4;
+    const top = (await c.query(`SELECT ISNULL(MAX(TRY_CAST(SUBSTRING(tc_code, LEN(@p1) + 2, 20) AS int)), 0) AS n FROM testCases WITH (UPDLOCK, HOLDLOCK)
+      WHERE tc_code LIKE @p1 + N'-%'`, [prefix])).rows[0].n;
+    const code = `${prefix}-${String(top + 1).padStart(digits, '0')}`;
+    tcId = await insertId(c, 'INSERT INTO testCases (application_id,module_id,description,expected_result,status,type_id,tc_code) VALUES (@p1,@p2,@p3,@p4,@p5,@p6,@p7)', [...vals, code]);
   }
   // Existing steps are updated in place so their attachments survive.
   const steps = [];
@@ -91,7 +103,10 @@ async function saveTestCase(c, id, b) {
 
 async function ensureStructure(c, appName, pathText) {
   let app = (await c.query('SELECT id FROM applications WHERE name=@p1', [appName])).rows[0];
-  if (!app) app = { id: await insertId(c, 'INSERT INTO applications (name) VALUES (@p1)', [appName]) };
+  if (!app) {
+    const project = (await c.query('SELECT TOP 1 id FROM projects ORDER BY id')).rows[0];
+    app = { id: await insertId(c, 'INSERT INTO applications (name, project_id, short_code) VALUES (@p1,@p2,@p3)', [appName, project.id, (appName.replace(/[^A-Za-z0-9]/g, '').slice(0, 3) || 'APP').toUpperCase()]) };
+  }
   let parent = null;
   for (const name of pathText.split('>').map((s) => s.trim()).filter(Boolean)) {
     const m = (await c.query('SELECT id FROM modules WHERE application_id=@p1 AND ISNULL(parent_id,0)=ISNULL(@p2,0) AND name=@p3', [app.id, parent, name])).rows[0];
@@ -102,10 +117,11 @@ async function ensureStructure(c, appName, pathText) {
 
 // Obsolete test cases are never added to a cycle.
 async function newCycle(c, sprintId, user) {
-  const id = await insertId(c, `INSERT INTO cycles (sprint_id, cycle_no, created_by)
-    SELECT @p1, ISNULL(MAX(cycle_no),0)+1, @p2 FROM cycles WHERE sprint_id=@p1`, [sprintId, user]);
-  const added = await c.query(`INSERT INTO results (cycle_id, test_case_id, environment_id, os_id, device_id)
-    SELECT @p1, l.test_case_id, sp.environment_id, sp.os_id, sp.device_id FROM sprintTestCases l JOIN testCases t ON t.id=l.test_case_id
+  const id = await insertId(c, `INSERT INTO cycles (sprint_id, cycle_no, created_by, code)
+    SELECT @p1, x.n, @p2, (SELECT code FROM sprints WHERE id=@p1) + N'-C' + CAST(x.n AS nvarchar(10))
+    FROM (SELECT ISNULL(MAX(cycle_no),0)+1 AS n FROM cycles WHERE sprint_id=@p1) x`, [sprintId, user]);
+  const added = await c.query(`INSERT INTO results (cycle_id, test_case_id, environment_id, os_id, device_id, assignee)
+    SELECT @p1, l.test_case_id, sp.environment_id, sp.os_id, sp.device_id, sp.assignee FROM sprintTestCases l JOIN testCases t ON t.id=l.test_case_id
     JOIN sprints sp ON sp.id=l.sprint_id
     WHERE l.sprint_id=@p2 AND t.status <> N'Obsolete'`, [id, sprintId]);
   if (!added.rowCount) throw fail(400, M.noActiveCases);
@@ -116,7 +132,7 @@ const userTheme = async (userid) => {
   try { return JSON.parse((await query('SELECT theme FROM users WHERE userid=@p1', [userid])).rows[0]?.theme || '{}'); } catch { return {}; }
 };
 const profile = (a, role) => ({ userid: a.userid, display_name: a.display_name || '', email: a.email || '', auth_type: a.auth_type, must_change: !!a.must_change,
-  role: role.name, role_label: role.label, perms: role.perms, landing: role.landing });
+  role: role.name, roles: role.names || [role.name], role_label: role.label, perms: role.perms, landing: role.landing });
 
 // No login needed: configuration for the login screen, and login itself.
 export function publicRoutes(router) {
@@ -145,13 +161,35 @@ export function publicRoutes(router) {
       }
     }
     if (!u.active) throw fail(403, M.userInactive);
-    const role = await getRole(u.role_name);
+    const role = await getUserRole(u.userid, u.role_name);
     if (!role) throw fail(403, M.noAccess);
     clearFailures(key);
     await query(`UPDATE users SET last_login=SYSUTCDATETIME(), display_name=ISNULL(NULLIF(@p2,N''), display_name), email=ISNULL(NULLIF(@p3,N''), email) WHERE userid=@p1`,
       [u.userid, info?.name || '', info?.email || ''], u.userid);
     await startSession(res, u.userid);
     res.json({ ...profile({ ...u, display_name: info?.name || u.display_name, email: info?.email || u.email }, role), theme: await userTheme(u.userid) });
+  }));
+  // Forgot password: a new random password is e-mailed to the address saved for that local user. The answer is always the same,
+  // so nobody can use this to find out which user names exist.
+  const forgot = new Map();
+  router.post('/forgot-password', wrap(async (req, res) => {
+    const who = String(req.body?.userid || '').trim();
+    const key = req.ip; const now = Date.now();
+    const hits = (forgot.get(key) || []).filter((t) => now - t < 3600e3);
+    if (hits.length >= 5) throw fail(429, M.forgotLimit);
+    forgot.set(key, [...hits, now]);
+    if (validUser(who) || /^[^\s@]+@[^\s@]+$/.test(who)) {
+      const u = (await query('SELECT userid, display_name, email, active FROM users WHERE auth_type=\'local\' AND active=1 AND email IS NOT NULL AND (userid=@p1 OR email=@p1)', [who])).rows;
+      if (u.length === 1) {
+        const pw = generatePassword();
+        try {
+          await sendNewPassword(u[0].email, u[0].display_name || u[0].userid, pw); // only change the password when the mail was sent
+          await query('UPDATE users SET password_hash=@p2, must_change=1 WHERE userid=@p1', [u[0].userid, await hashPassword(pw)], 'system');
+          await endAllSessions(u[0].userid);
+        } catch (e) { console.error('Forgot password: could not send the e-mail:', e.message); }
+      }
+    }
+    res.json({ ok: true });
   }));
   router.post('/logout', wrap(async (req, res) => { await endSession(req, res); res.json({ ok: true }); }));
 }
@@ -242,23 +280,54 @@ export function privateRoutes(router) {
 
   // ---- applications, modules and sub modules
   router.get('/tree', wrap(async (req, res) => {
+    const apps = (await q(req, `SELECT id, project_id, name, short_code FROM applications WHERE 1=1${scopeSql(req, 'id')} ORDER BY name`)).rows;
+    const projects = (await q(req, 'SELECT id, name, code FROM projects ORDER BY name')).rows
+      .filter((p) => !req.appIds || apps.some((a) => a.project_id === p.id));
     res.json({
-      applications: (await q(req, 'SELECT id, name FROM applications ORDER BY name')).rows,
-      modules: (await q(req, 'SELECT id, application_id, parent_id, name FROM modules ORDER BY name')).rows,
+      projects, applications: apps,
+      modules: (await q(req, `SELECT id, application_id, parent_id, name FROM modules WHERE 1=1${scopeSql(req, 'application_id')} ORDER BY name`)).rows,
     });
   }));
   const nameOf = (req) => { const n = String(req.body.name || '').trim(); if (!n) throw fail(400, M.nameRequired); return n; };
+  // Short form: 1-10 letters or digits, upper case. Default = first three characters of the name.
+  const shortOf = (req, name) => {
+    const raw = String(req.body.short_code ?? '').trim() || name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3);
+    if (!/^[A-Za-z0-9]{1,10}$/.test(raw)) throw fail(400, M.shortInvalid);
+    return raw.toUpperCase();
+  };
+  router.post('/projects', need('struct.write'), wrap(async (req, res) => {
+    const name = nameOf(req), code = shortOf(req, name);
+    res.status(201).json({ id: await tx(req.user, (c) => insertId(c, 'INSERT INTO projects (name, code) VALUES (@p1,@p2)', [name, code])), name, code });
+  }));
+  router.put('/projects/:id', need('struct.write'), wrap(async (req, res) => {
+    const name = nameOf(req), code = shortOf(req, name);
+    if (!(await q(req, 'UPDATE projects SET name=@p1, code=@p2 WHERE id=@p3', [name, code, req.params.id])).rowCount) throw fail(404, M.notFound);
+    res.json({ id: Number(req.params.id), name, code });
+  }));
+  router.delete('/projects/:id', need('struct.delete'), wrap(async (req, res) => {
+    try {
+      await tx(req.user, async (c) => {
+        await c.query('DELETE FROM userProjects WHERE project_id=@p1', [req.params.id]);
+        await c.query('DELETE FROM projects WHERE id=@p1', [req.params.id]);
+      });
+    } catch (e) { throw e.number === 547 ? fail(409, M.projectNotEmpty) : e; }
+    res.json({ ok: true });
+  }));
   router.post('/applications', need('struct.write'), wrap(async (req, res) => {
-    const name = nameOf(req);
-    res.status(201).json({ id: await tx(req.user, (c) => insertId(c, 'INSERT INTO applications (name) VALUES (@p1)', [name])), name });
+    const name = nameOf(req), code = shortOf(req, name);
+    if (!req.body.project_id) throw fail(400, M.projectRequired);
+    res.status(201).json({ id: await tx(req.user, (c) => insertId(c, 'INSERT INTO applications (name, project_id, short_code) VALUES (@p1,@p2,@p3)', [name, req.body.project_id, code])), name, short_code: code, project_id: req.body.project_id });
   }));
   router.put('/applications/:id', need('struct.write'), wrap(async (req, res) => {
-    const name = nameOf(req);
-    if (!(await q(req, 'UPDATE applications SET name=@p1 WHERE id=@p2', [name, req.params.id])).rowCount) throw fail(404, M.notFound);
-    res.json({ id: Number(req.params.id), name });
+    const name = nameOf(req), code = shortOf(req, name);
+    if (!(await q(req, 'UPDATE applications SET name=@p1, short_code=@p2 WHERE id=@p3', [name, code, req.params.id])).rowCount) throw fail(404, M.notFound);
+    res.json({ id: Number(req.params.id), name, short_code: code });
   }));
   router.delete('/applications/:id', need('struct.delete'), wrap(async (req, res) => {
-    await q(req, 'DELETE FROM applications WHERE id=@p1', [req.params.id]);
+    await tx(req.user, async (c) => {
+      await c.query('DELETE FROM userApps WHERE application_id=@p1', [req.params.id]);
+      await c.query('DELETE FROM applications WHERE id=@p1', [req.params.id]);
+    });
     res.json({ ok: true });
   }));
   router.post('/modules', need('struct.write'), wrap(async (req, res) => {
@@ -280,23 +349,24 @@ export function privateRoutes(router) {
 
   // ---- test cases
   // Filters shared by the list, the "select everything that matches" call and the pickers.
-  const tcFilter = (b) => {
+  const tcFilter = (b, req) => {
     const where = [], params = []; let cte = '';
     const add = (v) => { params.push(v); return `@p${params.length}`; };
     if (b.status) where.push(`t.status=${add(String(b.status))}`);
     if (b.type === 'none') where.push('t.type_id IS NULL'); else if (b.type) where.push(`t.type_id=${add(Number(b.type))}`);
+    if (b.project_id) where.push(`a.project_id=${add(Number(b.project_id))}`);
     if (b.application_id) where.push(`t.application_id=${add(Number(b.application_id))}`);
     if (b.module_id) {
       cte = `;WITH mp AS (SELECT id FROM modules WHERE id=${add(Number(b.module_id))} UNION ALL SELECT m.id FROM modules m JOIN mp ON m.parent_id=mp.id) `;
       where.push('t.module_id IN (SELECT id FROM mp)');
     }
     if (b.search) { const p = add('%' + String(b.search).trim().replace(/[%_[]/g, (x) => '[' + x + ']') + '%'); where.push(`(t.description LIKE ${p} OR t.expected_result LIKE ${p} OR dbo.fnTcCode(t.id) LIKE ${p})`); }
-    return { cte, where: where.length ? ' WHERE ' + where.join(' AND ') : '', params };
+    return { cte, where: ' WHERE 1=1' + where.map((w) => ' AND ' + w).join('') + (req ? scopeSql(req, 't.application_id') : ''), params };
   };
   const FROM_TC = ' FROM testCases t JOIN applications a ON a.id=t.application_id LEFT JOIN testTypes ty ON ty.id=t.type_id';
   router.get('/test-cases', wrap(async (req, res) => {
-    if (!req.query.page) return res.json(withSteps((await q(req, TEST_CASES + ' ORDER BY t.id')).rows));
-    const f = tcFilter(req.query);
+    if (!req.query.page) return res.json(withSteps((await q(req, TEST_CASES + ' WHERE 1=1' + scopeSql(req, 't.application_id') + ' ORDER BY t.id')).rows));
+    const f = tcFilter(req.query, req);
     const size = Math.min(200, Math.max(1, Number(req.query.pageSize) || 25)), page = Math.max(1, Number(req.query.page) || 1);
     const total = (await q(req, `${f.cte}SELECT COUNT(*) AS n${FROM_TC}${f.where}`, f.params)).rows[0].n;
     const rows = (await q(req, `${f.cte}${TEST_CASES}${f.where} ORDER BY t.id OFFSET ${(page - 1) * size} ROWS FETCH NEXT ${size} ROWS ONLY`, f.params)).rows;
@@ -304,7 +374,7 @@ export function privateRoutes(router) {
   }));
   // Light list for pickers (no steps) and the ids of everything that matches a filter.
   router.get('/test-cases/lite', wrap(async (req, res) => {
-    const f = tcFilter(req.query);
+    const f = tcFilter(req.query, req);
     const size = Math.min(200, Math.max(1, Number(req.query.pageSize) || 25)), page = Math.max(1, Number(req.query.page) || 1);
     const total = (await q(req, `${f.cte}SELECT COUNT(*) AS n${FROM_TC}${f.where}`, f.params)).rows[0].n;
     const rows = (await q(req, `${f.cte}SELECT t.id, dbo.fnTcCode(t.id) AS tc_code, t.description, t.status, t.application_id, t.module_id, a.name AS application, ty.name AS type${FROM_TC}${f.where}
@@ -312,17 +382,23 @@ export function privateRoutes(router) {
     res.json({ rows, total });
   }));
   router.get('/test-cases/counts', wrap(async (req, res) =>
-    res.json((await q(req, 'SELECT application_id, module_id, COUNT(*) AS n FROM testCases GROUP BY application_id, module_id')).rows)));
+    res.json((await q(req, 'SELECT application_id, module_id, COUNT(*) AS n FROM testCases t WHERE 1=1' + scopeSql(req, 't.application_id') + ' GROUP BY application_id, module_id')).rows)));
+  // Steps of one test case, for "import steps from another test case".
+  router.get('/test-cases/:id/steps', wrap(async (req, res) => {
+    const ok = (await q(req, 'SELECT 1 AS x FROM testCases t WHERE t.id=@p1' + scopeSql(req, 't.application_id'), [req.params.id])).rows.length;
+    if (!ok) throw fail(404, M.notFound);
+    res.json((await q(req, 'SELECT id, position, action, expected FROM testSteps WHERE test_case_id=@p1 ORDER BY position', [req.params.id])).rows);
+  }));
   router.get('/test-cases/ids', wrap(async (req, res) => {
-    const f = tcFilter(req.query);
+    const f = tcFilter(req.query, req);
     res.json({ ids: (await q(req, `${f.cte}SELECT TOP 5000 t.id${FROM_TC}${f.where} ORDER BY t.id`, f.params)).rows.map((x) => x.id) });
   }));
   router.post('/test-cases', need('tc.write'), wrap(async (req, res) => {
-    const { _files, ...tc } = await tx(req.user, (c) => saveTestCase(c, null, req.body));
+    const { _files, ...tc } = await tx(req.user, (c) => saveTestCase(c, null, req.body, req));
     res.status(201).json(tc);
   }));
   router.put('/test-cases/:id', need('tc.write'), wrap(async (req, res) => {
-    const { _files, ...tc } = await tx(req.user, (c) => saveTestCase(c, req.params.id, req.body));
+    const { _files, ...tc } = await tx(req.user, (c) => saveTestCase(c, req.params.id, req.body, req));
     await removeFiles(_files);
     res.json(tc);
   }));
@@ -367,7 +443,7 @@ export function privateRoutes(router) {
     cases.forEach((t) => { if (!t.type) return; const id = types.get(t.type.toLowerCase()); id ? (t.type_id = id) : errors.push(`Row ${t.line}: unknown type "${t.type}"`); });
     if (errors.length) throw fail(400, M.importNothing(errors.slice(0, 10).join('; '), Math.max(0, errors.length - 10)));
     await tx(req.user, async (c) => {
-      for (const t of cases) await saveTestCase(c, null, { ...t, ...(await ensureStructure(c, t.application, t.modulePath)) });
+      for (const t of cases) await saveTestCase(c, null, { ...t, ...(await ensureStructure(c, t.application, t.modulePath)) }, req);
     });
     res.json({ created: cases.length });
   }));

@@ -1,5 +1,5 @@
 // v1.5: test suites, test runs with an assignee, completion/locking, statistics and the PDF report.
-import { need } from './auth.js';
+import { need, scopeSql, seesAllResults } from './auth.js';
 import { query, tx } from './db.js';
 import { fail, wrap } from './middleware.js';
 import { M } from './messages.js';
@@ -8,12 +8,16 @@ import { Pdf } from './pdf.js';
 
 const can = (req, p) => req.role.perms.includes(p);
 const DONE = ['Pass', 'Fail', 'Blocked'];
+const EXE_PERM = "EXISTS (SELECT 1 FROM userRoles ur JOIN rolePermissions rp ON rp.role_name=ur.role_name AND rp.permission_code='execute' WHERE ur.userid=u.userid)";
 const fmt = (s) => (s == null ? '-' : s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`);
 
 export function runRoutes(router, { CYCLES, GROUP, insertId, newCycle, q }) {
+  // Testers only see the test cases assigned to them (and the cycles that contain some).
+  const mine = (req) => !seesAllResults(req.role);
+  const cyclesFor = (req) => (mine(req) ? { sql: CYCLES.replace('LEFT JOIN results r ON r.cycle_id=c.id', `LEFT JOIN results r ON r.cycle_id=c.id AND r.assignee=N'${req.user}'`), group: GROUP.replace(' ORDER BY', ' HAVING COUNT(r.id) > 0 ORDER BY') } : { sql: CYCLES, group: GROUP });
   // ---- people who can be given a test run: active users whose role may execute
   router.get('/assignees', wrap(async (req, res) => res.json((await q(req, `SELECT u.userid, ISNULL(NULLIF(u.display_name, N''), u.userid) AS name
-    FROM users u JOIN rolePermissions rp ON rp.role_name=u.role_name AND rp.permission_code='execute' WHERE u.active=1 ORDER BY name`)).rows)));
+    FROM users u WHERE u.active=1 AND EXISTS (SELECT 1 FROM userRoles ur JOIN rolePermissions rp ON rp.role_name=ur.role_name AND rp.permission_code='execute' WHERE ur.userid=u.userid) ORDER BY name`)).rows)));
 
   // ---- test suites
   router.get('/suites', wrap(async (req, res) => res.json((await q(req, `SELECT s.id, s.name, s.description, s.created_by, s.created_at,
@@ -23,7 +27,7 @@ export function runRoutes(router, { CYCLES, GROUP, insertId, newCycle, q }) {
     if (!s) throw fail(404, M.notFound);
     const cases = (await q(req, `SELECT t.id, dbo.fnTcCode(t.id) AS tc_code, t.description, t.status, a.name AS application, ty.name AS type
       FROM testSuiteCases x JOIN testCases t ON t.id=x.test_case_id JOIN applications a ON a.id=t.application_id LEFT JOIN testTypes ty ON ty.id=t.type_id
-      WHERE x.suite_id=@p1 ORDER BY t.id`, [req.params.id])).rows;
+      WHERE x.suite_id=@p1${scopeSql(req, 't.application_id')} ORDER BY t.id`, [req.params.id])).rows;
     res.json({ ...s, cases });
   }));
   const saveSuite = async (c, id, b) => {
@@ -49,7 +53,7 @@ export function runRoutes(router, { CYCLES, GROUP, insertId, newCycle, q }) {
 
   // ---- test runs
   router.get('/sprints', wrap(async (req, res) => {
-    res.json((await q(req, `SELECT s.id, s.name, s.created_by, s.created_at, s.assignee, ISNULL(NULLIF(u.display_name, N''), s.assignee) AS assignee_name,
+    res.json((await q(req, `SELECT s.id, s.code, s.name, s.created_by, s.created_at, s.assignee, ISNULL(NULLIF(u.display_name, N''), s.assignee) AS assignee_name,
       s.completed_at, s.environment_id, s.os_id, s.device_id, e.name AS environment, o.name AS os, d.name AS device,
       (SELECT COUNT(*) FROM sprintTestCases l WHERE l.sprint_id=s.id) AS test_count,
       (SELECT COUNT(*) FROM cycles c WHERE c.sprint_id=s.id) AS cycle_count,
@@ -58,7 +62,8 @@ export function runRoutes(router, { CYCLES, GROUP, insertId, newCycle, q }) {
            WHEN EXISTS (SELECT 1 FROM results r JOIN cycles c ON c.id=r.cycle_id WHERE c.sprint_id=s.id AND r.status <> N'Not Run') THEN N'In Progress'
            ELSE N'Not Started' END AS status
       FROM sprints s LEFT JOIN environments e ON e.id=s.environment_id LEFT JOIN operatingSystems o ON o.id=s.os_id LEFT JOIN devices d ON d.id=s.device_id
-      LEFT JOIN users u ON u.userid=s.assignee ORDER BY s.id DESC`)).rows);
+      LEFT JOIN users u ON u.userid=s.assignee
+      WHERE 1=1${mine(req) ? ` AND EXISTS (SELECT 1 FROM results r JOIN cycles c ON c.id=r.cycle_id WHERE c.sprint_id=s.id AND r.assignee=N'${req.user}')` : ''} ORDER BY s.id DESC`)).rows);
   }));
 
   // One run per chosen operating system / device, all for the same person. Cases come from suites and from single picks, without duplicates.
@@ -68,6 +73,9 @@ export function runRoutes(router, { CYCLES, GROUP, insertId, newCycle, q }) {
     const caseIds = [...new Set((b.testCaseIds || []).map(Number))].filter(Boolean);
     const suiteIds = [...new Set((b.suiteIds || []).map(Number))].filter(Boolean);
     if (!base || (!caseIds.length && !suiteIds.length)) throw fail(400, M.sprintNeeds);
+    if (!b.assignee) throw fail(400, M.assigneeNeeded);
+    const ok = (await q(req, `SELECT 1 AS x FROM users u WHERE u.userid=@p1 AND u.active=1 AND ${EXE_PERM}`, [String(b.assignee)])).rows.length;
+    if (!ok) throw fail(400, M.assigneeInvalid);
     const oses = [...new Set((b.os_ids || (b.os_id ? [b.os_id] : [])).map(Number))].filter(Boolean);
     const devs = [...new Set((b.device_ids || (b.device_id ? [b.device_id] : [])).map(Number))].filter(Boolean);
     const combos = [];
@@ -78,10 +86,15 @@ export function runRoutes(router, { CYCLES, GROUP, insertId, newCycle, q }) {
       for (const [o, d] of combos) {
         const tags = combos.length > 1 ? [await names('operatingSystems', o), await names('devices', d)].filter(Boolean) : [];
         const name = tags.length ? `${base} - ${tags.join(' ')}` : base;
-        const id = await insertId(c, 'INSERT INTO sprints (name, environment_id, os_id, device_id) VALUES (@p1,@p2,@p3,@p4)',
-          [name, b.environment_id || null, o, d]);
+        // Run id = project short form + running number, e.g. DEF-R0001 (taken from the project of the first test case).
+        const prefix = (await c.query(`SELECT TOP 1 p.code FROM testCases t JOIN applications a ON a.id=t.application_id JOIN projects p ON p.id=a.project_id
+          WHERE t.id IN (SELECT CAST(value AS int) FROM OPENJSON(@p1)) OR t.id IN (SELECT x.test_case_id FROM testSuiteCases x WHERE x.suite_id IN (SELECT CAST(value AS int) FROM OPENJSON(@p2)))
+          ORDER BY t.id`, [JSON.stringify(caseIds), JSON.stringify(suiteIds)])).rows[0]?.code || 'RUN';
+        const top = (await c.query(`SELECT ISNULL(MAX(TRY_CAST(SUBSTRING(code, LEN(@p1) + 3, 20) AS int)), 0) AS n FROM sprints WITH (UPDLOCK, HOLDLOCK) WHERE code LIKE @p1 + N'-R[0-9]%'`, [prefix])).rows[0].n;
+        const id = await insertId(c, 'INSERT INTO sprints (name, code, assignee, environment_id, os_id, device_id) VALUES (@p1,@p2,@p3,@p4,@p5,@p6)',
+          [name, `${prefix}-R${String(top + 1).padStart(4, '0')}`, String(b.assignee), b.environment_id || null, o, d]);
         const added = await c.query(`INSERT INTO sprintTestCases (sprint_id, test_case_id)
-          SELECT @p1, t.id FROM testCases t WHERE t.status <> N'Obsolete' AND (t.id IN (SELECT CAST(value AS int) FROM OPENJSON(@p2))
+          SELECT @p1, t.id FROM testCases t WHERE t.status <> N'Obsolete'${scopeSql(req, 't.application_id')} AND (t.id IN (SELECT CAST(value AS int) FROM OPENJSON(@p2))
             OR t.id IN (SELECT x.test_case_id FROM testSuiteCases x WHERE x.suite_id IN (SELECT CAST(value AS int) FROM OPENJSON(@p3))))`,
           [id, JSON.stringify(caseIds), JSON.stringify(suiteIds)]);
         if (!added.rowCount) throw fail(400, M.noActiveCases);
@@ -93,8 +106,19 @@ export function runRoutes(router, { CYCLES, GROUP, insertId, newCycle, q }) {
     res.status(201).json({ runs, sprint_id: runs[0].sprint_id, cycle_id: runs[0].cycle_id });
   }));
 
+  // Ids can be edited (for example to match an automation tool). Letters, digits . _ - only, and unique.
+  const editCode = (table) => wrap(async (req, res) => {
+    const code = String(req.body?.code || '').trim();
+    if (!/^[A-Za-z0-9._-]{1,40}$/.test(code)) throw fail(400, M.codeInvalid);
+    if ((await q(req, `SELECT 1 AS x FROM ${table} WHERE code=@p1 AND id<>@p2`, [code, req.params.id])).rows.length) throw fail(409, M.codeTaken);
+    if (!(await q(req, `UPDATE ${table} SET code=@p1 WHERE id=@p2`, [code, req.params.id])).rowCount) throw fail(404, M.notFound);
+    res.json({ id: Number(req.params.id), code });
+  });
+  router.put('/sprints/:id/code', need('sprint.write'), editCode('sprints'));
+  router.put('/cycles/:id/code', need('sprint.write'), editCode('cycles'));
+
   // ---- cycles and completion
-  router.get('/cycles', wrap(async (req, res) => res.json((await q(req, CYCLES + GROUP)).rows)));
+  router.get('/cycles', wrap(async (req, res) => { const c = cyclesFor(req); res.json((await q(req, c.sql + c.group)).rows); }));
   const mayFinish = (req, sprint) => can(req, 'settings') || can(req, 'sprint.write') || !!sprint.mine;
   router.post('/cycles/:id/complete', wrap(async (req, res) => {
     const s = (await q(req, 'SELECT s.completed_at, (SELECT COUNT(*) FROM results r WHERE r.cycle_id=c.id AND r.assignee=@p2) AS mine FROM cycles c JOIN sprints s ON s.id=c.sprint_id WHERE c.id=@p1', [req.params.id, req.user])).rows[0];
@@ -124,7 +148,7 @@ export function runRoutes(router, { CYCLES, GROUP, insertId, newCycle, q }) {
       dbo.fnTcCode(t.id) AS tc_code, t.description, t.expected_result, ty.name AS type FROM results r JOIN testCases t ON t.id=r.test_case_id
       LEFT JOIN testTypes ty ON ty.id=t.type_id LEFT JOIN users au ON au.userid=r.assignee
       LEFT JOIN environments e ON e.id=r.environment_id LEFT JOIN operatingSystems o ON o.id=r.os_id LEFT JOIN devices d ON d.id=r.device_id
-      WHERE r.cycle_id=@p1 ORDER BY t.id`, [req.params.id])).rows;
+      WHERE r.cycle_id=@p1${mine(req) ? ' AND r.assignee=@p2' : ''}${scopeSql(req, 't.application_id')} ORDER BY t.id`, mine(req) ? [req.params.id, req.user] : [req.params.id])).rows;
     res.json(rows.map((r) => (time ? r : { ...r, started_at: null, finished_at: null, duration_seconds: null })));
   }));
 
@@ -137,7 +161,7 @@ export function runRoutes(router, { CYCLES, GROUP, insertId, newCycle, q }) {
     if (cur.run_done) throw fail(409, M.runCompleted);
     if (cur.cycle_done) throw fail(409, M.cycleCompleted);
     if (!(can(req, 'settings') || can(req, 'sprint.write') || cur.assignee === req.user)) throw fail(403, M.forbidden(req.role.label));
-    if (who && !(await q(req, `SELECT 1 AS x FROM users u JOIN rolePermissions rp ON rp.role_name=u.role_name AND rp.permission_code='execute' WHERE u.userid=@p1 AND u.active=1`, [who])).rows.length)
+    if (who && !(await q(req, `SELECT 1 AS x FROM users u WHERE u.userid=@p1 AND u.active=1 AND EXISTS (SELECT 1 FROM userRoles ur JOIN rolePermissions rp ON rp.role_name=ur.role_name AND rp.permission_code='execute' WHERE ur.userid=u.userid)`, [who])).rows.length)
       throw fail(400, M.assigneeInvalid);
     await q(req, 'UPDATE results SET assignee=@p2 WHERE id=@p1', [req.params.id, who]);
     res.json({ ok: true });

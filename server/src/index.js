@@ -18,7 +18,7 @@ try {
   await ensureAudit();
   await ensureAdmin();
 } catch (e) {
-  const why = e.code === 'ELOGIN' ? 'wrong user name or password' : e.code === 'ESOCKET' || e.code === 'ETIMEOUT' ? 'SQL Server is not reachable on that host and port (is TCP/IP enabled?)' : e.message;
+  const why = e.code === 'ELOGIN' ? (process.env.MSSQL_AUTH === 'windows' ? 'SQL Server did not accept your Windows account (add it as a login, see README)' : 'wrong user name or password') : e.code === 'ESOCKET' || e.code === 'ETIMEOUT' ? 'SQL Server is not reachable on that host and port (is TCP/IP enabled?)' : e.message;
   console.error(`\nCannot start: ${why}`);
   console.error(`Tried ${describeConnection()}. Check server/.env (copy .env.example to .env).\n`);
   process.exit(1);
