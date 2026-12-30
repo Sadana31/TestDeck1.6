@@ -87,3 +87,15 @@ export function SaveBar({ onSave, disabled, why, label, kind = 'btn-primary' }) 
     </div>
   );
 }
+
+// Small icon-only button (tooltip and screen-reader text come from localization).
+export function IconButton({ icon, label, onClick, className = '', danger = false, disabled = false, size = 16 }) {
+  return (
+    <button type="button" title={label} aria-label={label} disabled={disabled} onClick={onClick}
+      className={`inline-grid h-7 w-7 place-items-center rounded-md border border-transparent transition hover:bg-slate-100 disabled:opacity-40 ${danger ? 'text-red-600 hover:border-red-200 hover:bg-red-50' : 'text-slate-600 hover:border-slate-200'} ${className}`}>
+      <Icon name={icon} size={size} />
+    </button>
+  );
+}
+// The recycle bin button used for every delete.
+export const BinButton = (p) => <IconButton icon="trash" danger {...p} />;

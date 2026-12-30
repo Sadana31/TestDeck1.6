@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { confirmDialog } from '../../dialogs.js';
 import { api, run } from '../../api.js';
-import { Field, PageTitle, Panel } from '../../components/ui.jsx';
+import { BinButton, Field, PageTitle, Panel } from '../../components/ui.jsx';
 import { useConfig } from '../../config.jsx';
 import { t } from '../../i18n/index.js';
 
@@ -35,7 +35,7 @@ function RoleEditor({ role, perms, onSaved, onDeleted }) {
       <PermBoxes perms={perms} value={r.perms} locked={locked} onToggle={(c) => setR({ ...r, perms: flip(r.perms, c) })} />
       <div className="flex items-center gap-2">
         <button className="btn-primary" onClick={save}>{t('common.save')}</button>
-        {!role.is_system && <button className="btn text-red-600" onClick={remove}>{t('common.delete')}</button>}
+        {!role.is_system && <BinButton label={t('common.delete')} onClick={remove} />}
         {role.is_system && <span className="hint" title={t('hint.systemRole')}>{t('set.builtIn')}</span>}
       </div>
     </Panel>

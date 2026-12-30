@@ -7,7 +7,7 @@ import NewRunModal from '../components/NewRunModal.jsx';
 import { SuiteModal } from './Suites.jsx';
 import { useConfig } from '../config.jsx';
 import { t, tStatus } from '../i18n/index.js';
-import { Badge, Modal, PageTitle } from '../components/ui.jsx';
+import { Badge, BinButton, Modal, PageTitle } from '../components/ui.jsx';
 import ModuleSelect from '../components/ModuleSelect.jsx';
 import SideTree from '../components/SideTree.jsx';
 import StepsEditor from '../components/StepsEditor.jsx';
@@ -47,7 +47,7 @@ export default function TestCases() {
   // The server filters and pages (lazy loading): only the rows on screen are fetched.
   const [tick, setTick] = useState(0);
   const load = async () => setTick((n) => n + 1);
-  const filter = () => new URLSearchParams(Object.entries({ search, status, type, ...(sel.kind === 'app' ? { application_id: sel.id } : sel.kind === 'mod' ? { module_id: sel.id } : {}) }).filter(([, v]) => v)).toString();
+  const filter = () => new URLSearchParams(Object.entries({ search, status, type, ...(sel.kind === 'project' ? { project_id: sel.id } : sel.kind === 'app' ? { application_id: sel.id } : sel.kind === 'mod' ? { module_id: sel.id } : {}) }).filter(([, v]) => v)).toString();
   useEffect(() => {
     const h = setTimeout(run(async () => setData(await api(`/test-cases?${filter()}&page=${pg.page}&pageSize=${pg.size}`))), 200);
     return () => clearTimeout(h);
@@ -81,6 +81,7 @@ export default function TestCases() {
   const rows = data.rows;
   const countFor = (s) => {
     if (s.kind === 'all') return counts.reduce((n, c) => n + c.n, 0);
+    if (s.kind === 'project') return counts.filter((c) => st.appsOf(s.id).some((a) => a.id === c.application_id)).reduce((n, c) => n + c.n, 0);
     if (s.kind === 'app') return counts.filter((c) => c.application_id === s.id).reduce((n, c) => n + c.n, 0);
     const ids = st.descendants(s.id);
     return counts.filter((c) => ids.has(c.module_id)).reduce((n, c) => n + c.n, 0);
@@ -159,7 +160,7 @@ export default function TestCases() {
             <thead className="border-b">
               <tr>
                 <th className="th w-9"><input type="checkbox" aria-label={t('pick.page')} checked={allHere} onChange={() => setPicked((s) => { const n = new Set(s); rows.forEach((r) => (allHere ? n.delete(r.id) : n.add(r.id))); return n; })} /></th>
-                <th className="th w-10"></th>
+                <th className="th w-16"></th>
                 {shown.map((k) => (
                   <th key={k} className="th cursor-grab select-none" draggable title={t('tc.dragTitle')}
                     onDragStart={() => setDrag(k)} onDragOver={(e) => e.preventDefault()} onDrop={() => { move(drag, k); setDrag(null); }}>{t(COLS[k][0])}</th>
@@ -185,13 +186,12 @@ export default function TestCases() {
                 <tr key={c.id} onDoubleClick={(e) => { if (!e.target.closest('button,a,input,select')) openRow(c); }} title={t('tc.dblHint')} className={`group ${c.status === 'Obsolete' ? 'text-slate-400' : ''}`}>
                   <td className="td w-9"><input type="checkbox" aria-label={c.tc_code} checked={picked.has(c.id)} onChange={() => toggle(c.id)} /></td>
                   <td className="td w-10">
-                    <button className="inline-grid h-7 w-7 place-items-center rounded-md border text-brand-600 hover:bg-brand-50" aria-label={can('tc.write') ? t('common.open') : t('common.view')} title={can('tc.write') ? t('common.open') : t('common.view')} onClick={() => openRow(c)}>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+                    <button className="btn !px-2.5 !py-1 text-brand-600" title={can('tc.write') ? t('common.edit') : t('common.view')} onClick={() => openRow(c)}>{can('tc.write') ? t('common.edit') : t('common.view')}</button>
                   </td>
                   {shown.map((k) => <td key={k} className="td">{COLS[k][1](c)}</td>)}
                   <td className="td whitespace-nowrap text-right">
                     
-                    {can('tc.delete') && <button className="text-red-600 opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100" onClick={() => remove(c)}>{t('common.delete')}</button>}
+                    {can('tc.delete') && <BinButton className="opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100" label={t('common.delete')} onClick={() => remove(c)} />}
                   </td>
                 </tr>
               ))}

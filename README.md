@@ -1,4 +1,4 @@
-# TestDeck v1.5
+# TestDeck v1.6
 
 A free, open-source tool to **write manual test cases, run them with your team, and see the results**.
 
@@ -39,6 +39,7 @@ This guide is written for people who are **not programmers**. Follow the steps i
 - **Admin Settings** with a side menu: looks, colours, sign-in, e-mail, users, roles, snapshots and monitoring.
 - **Light and dark** look (the moon/sun button at the top right).
 - **New in v1.5:** test types (Regression / Smoke), **Test Suites**, test runs created from suites and/or test cases, one **assignee** per run, one run per operating system, **Complete cycle / Complete run**, statistics and a **PDF report**, **execution time tracking**, pagination, lazy loading, personal colours for everyone, a softer dark theme, and modal dialogs instead of browser pop-ups.
+- **New in v1.6:** **Projects** at the top of the tree (each project has several applications, each application has a short form such as `ABC`), test case IDs like `ABC-0001`, run IDs like `PRJ-R0001` and cycle IDs like `PRJ-R0001-C1` (editable via the Edit link), **Import steps** from another test case, assignee chosen when a run is created (testers only see their own cases), **several roles per user** plus project/application access, **Forgot password** (a new password is e-mailed), a **language switch**, bin buttons for deleting, and **Windows login for SQL Server**.
 - A daily **backup** of the database, kept for 7 days.
 
 **No Docker is needed.**
@@ -54,7 +55,7 @@ Words used in this guide:
 | Word | Meaning |
 |---|---|
 | **Terminal** | The black or blue window where you type commands. On Windows, press the Windows key, type `PowerShell`, press Enter. |
-| **Folder path** | The address of a folder, for example `C:\testDeck1.5`. |
+| **Folder path** | The address of a folder, for example `C:\testDeck1.6`. |
 | **SQL Server** | The database program that keeps all your test cases. |
 | **SSMS** | A free window onto SQL Server so you can look at your data (optional but handy). |
 
@@ -165,15 +166,15 @@ You must see `TcpTestSucceeded : True`.
 
 ## 6. Step D: unzip TestDeck
 
-1. Right-click `testDeck1.5.zip`, choose **Extract All**.
-2. Extract it to a short path such as `C:\`. You now have the folder `C:\testDeck1.5`.
+1. Right-click `testDeck1.6.zip`, choose **Extract All**.
+2. Extract it to a short path such as `C:\`. You now have the folder `C:\testDeck1.6`.
 3. Inside you will see the folders `client`, `server` and `db`.
 
-> **Important:** if you still have an older TestDeck folder, do not run commands inside it. Always work in `testDeck1.5`.
+> **Important:** if you still have an older TestDeck folder, do not run commands inside it. Always work in `testDeck1.6`.
 
 ## 7. Step E: tell TestDeck how to reach SQL Server
 
-1. Open the folder `C:\testDeck1.5\server`.
+1. Open the folder `C:\testDeck1.6\server`.
 2. Find the file `.env.example`. **Copy** it and name the copy `.env`.
    (If you cannot see file extensions: in File Explorer click **View**, then tick **File name extensions**. A file that starts with a dot is normal.)
 3. Open `.env` with **Notepad**.
@@ -202,7 +203,7 @@ Do this once.
 2. Install the server parts:
 
    ```
-   cd C:\testDeck1.5\server
+   cd C:\testDeck1.6\server
    npm install
    ```
 
@@ -210,7 +211,7 @@ Do this once.
 3. Install and build the screens:
 
    ```
-   cd C:\testDeck1.5\client
+   cd C:\testDeck1.6\client
    npm install
    npm run build
    ```
@@ -222,7 +223,7 @@ Do this once.
 1. In PowerShell:
 
    ```
-   cd C:\testDeck1.5\server
+   cd C:\testDeck1.6\server
    npm start
    ```
 
@@ -238,7 +239,7 @@ Do this once.
 **Optional: add sample data.** Open a second PowerShell window:
 
 ```
-cd C:\testDeck1.5\server
+cd C:\testDeck1.6\server
 npm run seed
 ```
 
@@ -255,7 +256,7 @@ This adds a few example test cases so you can try the app.
 If you forget the admin password, stop TestDeck (Ctrl+C) and run:
 
 ```
-cd C:\testDeck1.5\server
+cd C:\testDeck1.6\server
 npm run reset-admin
 ```
 
@@ -266,7 +267,7 @@ The password goes back to `Admin@123` and you must change it again.
 - **Start:** open PowerShell, then
 
   ```
-  cd C:\testDeck1.5\server
+  cd C:\testDeck1.6\server
   npm start
   ```
 
@@ -426,9 +427,22 @@ Give them to any role in Settings > Roles. Existing permissions are unchanged.
 - Lists have **rows per page** and page buttons. Pages load when you open them, and test cases are fetched a page at a time, so big lists stay fast.
 - Questions and renames (for example renaming a module in the tree) use TestDeck's own dialog boxes, never the browser's pop-ups.
 
+## 13A. What is new in v1.6
+
+- **Windows login for SQL Server:** install *Microsoft ODBC Driver 17 (or 18) for SQL Server*, run `npm install` in `server` (it adds the optional `msnodesqlv8` package), and in `server\.env` set `MSSQL_AUTH=windows` (and `MSSQL_ODBC_DRIVER` if you use Driver 18). TestDeck then connects as the Windows account that starts it, so that account must exist as a login in SQL Server with rights on the `testdeck` database. `MSSQL_USER` / `MSSQL_PASSWORD` are ignored in this mode.
+- **Projects and applications:** the tree is Project > Application > Module > Sub module. Use **+ Project** and the edit/bin icons. When you add an application, its short form is the first three characters and can be changed.
+- **IDs:** a new test case gets `<prefix>-0001`; the prefix defaults to the application's short form and can be changed only while adding. Run IDs are `<project code>-R0001`, cycles `<run ID>-C1`; both can be edited with **Edit** (letters, digits, `.`, `_`, `-`).
+- **Import steps:** in a test case, **Import steps...** opens a pop-up. Tick steps from any test case, reorder with the arrows, then add.
+- **Assign to:** chosen when the run is created. Testers see only the runs, cycles and cases assigned to them.
+- **Users:** one user can hold several roles (permissions are combined) and can be limited to all projects, chosen projects or chosen applications.
+- **Forgot password:** needs SMTP under Settings > Email and an e-mail address on the user. A new password is e-mailed and must be changed at the next sign-in. The answer on screen is always the same.
+- **Language:** choose it on the sign-in page or in the user menu. English, French, German, Spanish, Hindi, Portuguese, Italian, Japanese and Chinese are included; only the most visible labels are translated, the rest show in English. To add a language, copy `client/src/i18n/en.js`, translate it and register it in `index.js`.
+- **Delete** now uses a bin button (it still deletes for good after a confirmation; there is no restore).
+
 ## 14. Upgrading from an older version
 
-- **From v1.4:** extract v1.5 to a new folder, copy your old `server\.env` (and `server\.secret` if present) into the new `server` folder, run Steps F and G. TestDeck applies `003_v15.sql` and `004_result_assignee.sql` by itself and keeps your data. Cycles that were already finished stay completed. Old runs have no assignee, so anyone with the Execute permission can still use them.
+- **From v1.5:** extract v1.6 to a new folder, copy your old `server\.env` and `server\.secret` into its `server` folder, run Steps F and G. Migration `005_v16.sql` moves your applications into a "Default project" and keeps existing test case IDs. The `tc_prefix` general setting is no longer used for new IDs.
+- **From v1.4:** extract v1.6 to a new folder, copy your old `server\.env` (and `server\.secret` if present) into the new `server` folder, run Steps F and G. TestDeck applies `003_v15.sql` and `004_result_assignee.sql` by itself and keeps your data. Cycles that were already finished stay completed. Old runs have no assignee, so anyone with the Execute permission can still use them.
   - To get sample testers for the "Assign to" list, run `npm run seed` in the `server` folder. It adds the users **sadana, avinash, priya, rahul, meena** (role Execute, password `Welcome@123`, changed at first login). They are dummy values; delete or replace them in Settings > Users.
 
 - **From v1.3:** extract v1.4 to a new folder, copy your old `server\.env` into the new `server` folder, run Steps F and G. TestDeck updates the database by itself (`002_v14.sql`) and keeps your data.
@@ -480,7 +494,7 @@ To see more details, look at the PowerShell window where `npm start` runs. Error
 ## 18. Folder map (for the curious)
 
 ```
-testDeck1.5
+testDeck1.6
   README.md          this guide
   db/migrations      database changes, applied automatically (001_init, 002_v14)
   db/seed.sql        sample data
@@ -491,7 +505,7 @@ testDeck1.5
   client/src/i18n    all the words on screen (en.js)
 ```
 
-Commands at a glance (all in `C:\testDeck1.5\server` unless noted):
+Commands at a glance (all in `C:\testDeck1.6\server` unless noted):
 
 | Command | What it does |
 |---|---|

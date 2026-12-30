@@ -2,11 +2,34 @@ import { useState } from 'react';
 import { api, setSession } from '../api.js';
 import AuthShell from '../components/AuthShell.jsx';
 import Icon from '../components/Icon.jsx';
-import { Notice } from '../components/ui.jsx';
+import { Field, Modal, Notice } from '../components/ui.jsx';
 import { useConfig } from '../config.jsx';
-import { t } from '../i18n/index.js';
+import { t, getLang, setLang, LOCALES, LANG_NAMES } from '../i18n/index.js';
+
+function Forgot({ onClose }) {
+  const [who, setWho] = useState('');
+  const [state, setState] = useState('');
+  const [error, setError] = useState('');
+  const send = async (e) => {
+    e.preventDefault(); setError(''); setState('busy');
+    try { await api('/forgot-password', 'POST', { userid: who.trim() }); setState('done'); } catch (err) { setError(err.message); setState(''); }
+  };
+  return (
+    <Modal title={t('forgot.title')} onClose={onClose} size="max-w-md">
+      {state === 'done' ? <div className="space-y-3"><Notice>{t('forgot.done')}</Notice><button className="btn-primary" onClick={onClose}>{t('common.close')}</button></div> : (
+        <form className="space-y-3" onSubmit={send}>
+          <p className="text-sm text-slate-600">{t('forgot.text')}</p>
+          {error && <Notice kind="error">{error}</Notice>}
+          <Field label={t('forgot.field')}><input className="input" autoFocus required value={who} onChange={(e) => setWho(e.target.value)} /></Field>
+          <div className="flex justify-end gap-2"><button type="button" className="btn" onClick={onClose}>{t('common.cancel')}</button>
+            <button className="btn-primary" disabled={!who.trim() || state === 'busy'} title={!who.trim() ? t('hint.forgot') : undefined}>{t('forgot.send')}</button></div>
+        </form>)}
+    </Modal>
+  );
+}
 
 export default function Login({ onLogin }) {
+  const [forgot, setForgot] = useState(false);
   const { company_name, ldap_enabled } = useConfig();
   const [userid, setUserid] = useState('');
   const [password, setPassword] = useState('');
@@ -46,8 +69,12 @@ export default function Login({ onLogin }) {
         <button className="btn-primary w-full !py-2.5 text-[15px]" disabled={busy || !userid.trim() || !password} title={!userid.trim() || !password ? t('hint.loginFields') : undefined}>
           {busy ? t('login.signingIn') : t('login.submit')}
         </button>
+        <p className="text-center"><button type="button" className="text-sm text-brand-600 hover:underline" onClick={() => setForgot(true)}>{t('forgot.link')}</button></p>
+        <p className="text-center"><select aria-label={t('lang.title')} className="input !w-auto text-sm" value={getLang()} onChange={(e) => setLang(e.target.value)}>
+          {Object.keys(LOCALES).map((k) => <option key={k} value={k}>{LANG_NAMES[k]}</option>)}</select></p>
         <p className="hint text-center">{ldap_enabled ? t('login.noteLdap') : t('login.note')}</p>
       </form>
+      {forgot && <Forgot onClose={() => setForgot(false)} />}
     </AuthShell>
   );
 }

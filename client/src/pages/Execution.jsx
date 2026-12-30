@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, can, download, getSession, run } from '../api.js';
 import { useConfig } from '../config.jsx';
-import { confirmDialog, notify } from '../dialogs.js';
+import { confirmDialog, notify, promptDialog } from '../dialogs.js';
 import { t } from '../i18n/index.js';
-import { Badge, Modal, PageTitle } from '../components/ui.jsx';
+import { Badge, BinButton, Modal, PageTitle } from '../components/ui.jsx';
 import { Attachments } from '../components/Attachments.jsx';
 import DotsMenu from '../components/DotsMenu.jsx';
 import NewRunModal from '../components/NewRunModal.jsx';
@@ -219,6 +219,14 @@ export default function Execution() {
     if (!(await confirmDialog(t('done.runConfirm', { name: cycle.sprint }), { danger: false, okLabel: t('done.run') }))) return;
     await api(`/sprints/${cycle.sprint_id}/complete`, 'POST', {}); await Promise.all([loadCycles(), loadResults()]);
   });
+  // Run and cycle ids can be changed (for example to match an automation tool).
+  const editId = run(async (kind) => {
+    const cur = kind === 'run' ? cycle.run_code : cycle.code;
+    const code = await promptDialog(t(kind === 'run' ? 'id.editRun' : 'id.editCycle'), { value: cur, label: t('id.label') });
+    if (!code || code === cur) return;
+    await api(kind === 'run' ? `/sprints/${cycle.sprint_id}/code` : `/cycles/${cycle.id}/code`, 'PUT', { code });
+    await loadCycles();
+  });
   const hint = (why) => (why ? why : undefined);
   const cycleWhy = !mayFinish ? t('hint.noEdit') : cycle?.completed_at || cycle?.run_completed_at ? t('done.alreadyCycle') : undefined;
   const runWhy = !mayFinish ? t('hint.noEdit') : cycle?.run_completed_at ? t('done.alreadyRun') : undefined;
@@ -243,6 +251,7 @@ export default function Execution() {
             <div key={c.id} className="relative">
               <button onClick={() => setCycleId(c.id)} className={`card block w-full text-left transition hover:border-slate-300 ${c.id === cycleId ? '!border-brand-600 ring-2 ring-brand-600/30' : ''}`}>
                 <div className="pr-8 font-medium">{c.sprint}</div>
+                <div className="font-mono text-[11px] text-slate-500">{c.code}</div>
                 <div className="text-sm text-slate-500">{t('sprint.cycleDone', { no: c.cycle_no, done: c.total - c.not_run - c.running, total: c.total })}</div>
                 <Badge value={c.status} />
               </button>
@@ -261,8 +270,12 @@ export default function Execution() {
               {can('sprint.write') && <button className="btn" disabled={!!newCycleWhy} title={hint(newCycleWhy)} onClick={newCycle}>{t('sprint.newCycle')}</button>}
               <button className="btn" disabled={!!cycleWhy} title={hint(cycleWhy)} onClick={completeCycle}>{t('done.cycle')}</button>
               <button className="btn" disabled={!!runWhy} title={hint(runWhy)} onClick={completeRun}>{t('done.run')}</button>
-              {can('sprint.delete') && <button className="btn text-red-600" onClick={removeSprint}>{t('sprint.delete')}</button>}
+              {can('sprint.delete') && <BinButton label={t('sprint.delete')} onClick={removeSprint} />}
             </div>
+            <p className="mb-1 flex flex-wrap items-center gap-x-4 text-sm text-slate-600">
+              <span>{t('id.run')}: <b className="font-mono font-medium">{cycle.run_code}</b>{can('sprint.write') && <button className="ml-1 text-xs text-brand-600" onClick={() => editId('run')}>{t('common.edit')}</button>}</span>
+              <span>{t('id.cycle')}: <b className="font-mono font-medium">{cycle.code}</b>{can('sprint.write') && <button className="ml-1 text-xs text-brand-600" onClick={() => editId('cycle')}>{t('common.edit')}</button>}</span>
+            </p>
             <p className="mb-3 text-sm text-slate-500">
               {sprint?.suites ? <>{t('run.suites')}: {sprint.suites}</> : null}
               {cycle.run_completed_at ? <> · {t('exec.runDone')}</> : null}

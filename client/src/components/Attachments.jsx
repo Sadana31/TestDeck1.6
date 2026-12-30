@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { api, run, upload } from '../api.js';
 import { confirmDialog } from '../dialogs.js';
 import { t } from '../i18n/index.js';
+import { BinButton } from './ui.jsx';
 
 const Zone = ({ onFiles, disabled, children }) => (
   <div className="rounded-md border border-dashed border-slate-300 p-2" tabIndex={0} title={disabled ? t('hint.noEdit') : undefined}
@@ -16,7 +17,7 @@ const Thumb = ({ src, name, onRemove, href }) => (
     <a href={href || src} target="_blank" rel="noreferrer" className="block break-all text-brand-600">
       {src && <img src={src} alt="" className="mb-1 h-16 w-28 rounded border object-cover" />}{name}
     </a>
-    {onRemove && <button type="button" className="text-red-600" onClick={onRemove}>{t('common.remove')}</button>}
+    {onRemove && <BinButton label={t('common.remove')} onClick={onRemove} />}
   </div>
 );
 

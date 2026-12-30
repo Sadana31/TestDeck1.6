@@ -21,6 +21,8 @@ export default function NewRunModal({ onClose, onCreated, initialCases = [], ini
   const [tab, setTab] = useState(initialSuites.length && !initialCases.length ? 'suites' : initialCases.length ? 'cases' : 'suites');
   const [suites, setSuites] = useState([]);
   const [name, setName] = useState('');
+  const [people, setPeople] = useState([]);
+  const [assignee, setAssignee] = useState('');
   const [open, setOpen] = useState({}); // suite id -> its test cases (shown on demand)
   const [env, setEnv] = useState('');
   const [oses, setOses] = useState(new Set());
@@ -28,14 +30,14 @@ export default function NewRunModal({ onClose, onCreated, initialCases = [], ini
   const [picked, setPicked] = useState(new Set(initialSuites));
   const [cases, setCases] = useState(new Set(initialCases));
   const [busy, setBusy] = useState(false);
-  useEffect(() => { run(async () => setSuites(await api('/suites')))(); }, []);
+  useEffect(() => { run(async () => { setSuites(await api('/suites')); setPeople(await api('/assignees')); })(); }, []);
 
   const runs = Math.max(1, oses.size) * Math.max(1, devs.size);
-  const why = !name.trim() ? t('hint.sprintName') : !picked.size && !cases.size ? t('hint.sprintPick') : undefined;
+  const why = !name.trim() ? t('hint.sprintName') : !assignee ? t('hint.assignee') : !picked.size && !cases.size ? t('hint.sprintPick') : undefined;
   const create = run(async () => {
     setBusy(true);
     try {
-      const r = await api('/sprints', 'POST', { name, testCaseIds: [...cases], suiteIds: [...picked], environment_id: env ? Number(env) : null, os_ids: [...oses], device_ids: [...devs] });
+      const r = await api('/sprints', 'POST', { name, assignee, testCaseIds: [...cases], suiteIds: [...picked], environment_id: env ? Number(env) : null, os_ids: [...oses], device_ids: [...devs] });
       onCreated(r);
     } finally { setBusy(false); }
   });
@@ -73,7 +75,10 @@ export default function NewRunModal({ onClose, onCreated, initialCases = [], ini
         </div>
         <div className="space-y-3">
           <Field label={`${t('sprint.name')} *`}><input className="input" autoFocus placeholder={t('sprint.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <p className="hint">{t('run.assignLater')}</p>
+          <Field label={`${t('run.assignee')} *`} hint={t('run.assigneeHint')}>
+            <select className="input" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+              <option value="">{t('run.chooseAssignee')}</option>{people.map((p) => <option key={p.userid} value={p.userid}>{p.name}{p.name !== p.userid ? ` (${p.userid})` : ''}</option>)}
+            </select></Field>
           <Field label={t('where.environment')}><select className="input" value={env} onChange={(e) => setEnv(e.target.value)}>
             <option value="">{t('where.none')}</option>{lk.environments.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></Field>
           <div><div className="label-text mb-1">{t('where.os')}</div><Checks items={lk.os} value={oses} onChange={setOses} /></div>

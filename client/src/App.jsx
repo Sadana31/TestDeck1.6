@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { api, can, setSession } from './api.js';
 import { ConfigContext } from './config.jsx';
-import { t } from './i18n/index.js';
+import { t, getLang, setLang, LOCALES, LANG_NAMES } from './i18n/index.js';
 import { StructureProvider } from './structure.jsx';
 import { applyTheme, cacheTheme, useDark } from './theme.js';
 import Sidebar from './components/Sidebar.jsx';
@@ -110,6 +110,9 @@ function UserMenu({ session, onPassword, onAppearance, onLogout }) {
       {open && (
         <div role="menu" className="card absolute right-0 z-30 mt-1 w-52 overflow-hidden !p-0">
           <button role="menuitem" className={item} onClick={() => { setOpen(false); onAppearance(); }}>{t('my.title')}</button>
+          <label className="block px-3 py-2 text-sm"><span className="mb-1 block text-xs text-slate-500">{t('lang.title')}</span>
+            <select className="input" value={getLang()} onChange={(e) => setLang(e.target.value)}>
+              {Object.keys(LOCALES).map((k) => <option key={k} value={k}>{LANG_NAMES[k]}</option>)}</select></label>
           {session.auth_type === 'local' && <button role="menuitem" className={item} onClick={() => { setOpen(false); onPassword(); }}>{t('app.changePassword')}</button>}
           <button role="menuitem" className={item} onClick={onLogout}>{t('app.logout')}</button>
         </div>)}

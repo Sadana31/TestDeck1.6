@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, can, run } from '../api.js';
 import { confirmDialog } from '../dialogs.js';
 import { t } from '../i18n/index.js';
-import { Field, Modal, PageTitle } from '../components/ui.jsx';
+import { BinButton, Field, Modal, PageTitle } from '../components/ui.jsx';
 import NewRunModal from '../components/NewRunModal.jsx';
 import TestCasePicker from '../components/TestCasePicker.jsx';
 import { usePaged } from '../components/Pagination.jsx';
@@ -58,7 +58,7 @@ export default function Suites() {
                 <td className="td whitespace-nowrap text-right">
                   {can('sprint.write') && <button className="btn mr-2" onClick={() => setRunFor(s)}>{t('suite.createRun')}</button>}
                   <button className="btn mr-2" onClick={() => setEdit(s)}>{canWrite ? t('common.open') : t('common.view')}</button>
-                  {canWrite && <button className="text-red-600 opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100" onClick={() => remove(s)}>{t('common.delete')}</button>}
+                  {canWrite && <BinButton className="opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100" label={t('common.delete')} onClick={() => remove(s)} />}
                 </td>
               </tr>))}
             {!page.length && <tr><td className="td text-slate-500" colSpan="4">{t('suite.none')}</td></tr>}
