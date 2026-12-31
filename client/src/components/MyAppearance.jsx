@@ -15,12 +15,12 @@ export default function MyAppearance({ session, onClose, onSaved }) {
   useEffect(() => { applyTheme(d, dark); }, [d, dark]);
   useEffect(() => () => applyTheme({ ...keep.current.cfg.theme, ...(keep.current.session.theme || {}) }, keep.current.dark), []);
   const done = async (theme) => { const s = { ...session, theme }; setSession(s); onSaved(s); };
-  const save = async () => { const body = Object.fromEntries(Object.entries(d).filter(([, v]) => v)); const r = await api('/me/theme', 'PUT', body); await done(r.theme); };
+  const save = async () => { const body = Object.fromEntries(Object.entries(d).filter(([k, v]) => v && ['preset', 'primary', 'header', 'button_color'].includes(k))); const r = await api('/me/theme', 'PUT', body); await done(r.theme); };
   const reset = async () => { await api('/me/theme', 'PUT', { reset: true }); await done({}); onClose(); };
   return (
     <Modal title={t('my.title')} onClose={onClose} size="max-w-4xl">
-      <p className="hint mb-3">{t('my.sub')}</p>
-      <ThemeEditor d={d} set={(patch) => setD({ ...d, ...patch })} />
+      <p className="hint mb-3">{t('my.colorsOnly')}</p>
+      <ThemeEditor colorsOnly d={d} set={(patch) => setD({ ...d, ...patch })} />
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <SaveBar label={t('cz.save')} onSave={save} />
         <button className="btn" onClick={reset}>{t('my.reset')}</button>

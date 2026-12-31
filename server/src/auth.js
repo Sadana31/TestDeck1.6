@@ -68,7 +68,7 @@ const ALLOWED_WHEN_MUST_CHANGE = ['/me', '/logout', '/change-password'];
 export const auth = async (req, res, next) => {
   try {
     const token = tokenOf(req);
-    const u = token ? (await query(`SELECT u.userid, u.role_name, u.active, u.must_change, u.auth_type, u.display_name, u.email, u.access_mode
+    const u = token ? (await query(`SELECT u.userid, u.role_name, u.active, u.must_change, u.auth_type, u.display_name, u.email, u.access_mode, u.lang
       FROM sessions s JOIN users u ON u.userid=s.userid WHERE s.token_hash=@p1 AND s.expires_at > SYSUTCDATETIME()`, [sha(token)])).rows[0] : null;
     const role = u ? await getUserRole(u.userid, u.role_name) : null;
     if (!u || !role) return res.status(401).json({ error: M.loginRequired });

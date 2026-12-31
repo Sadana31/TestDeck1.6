@@ -11,7 +11,7 @@ const Segmented = ({ value, options, onChange, label }) => (
 );
 
 // All the colour / font / shape controls. d is the theme object, set(patch) changes it.
-export default function ThemeEditor({ d, set }) {
+export default function ThemeEditor({ d, set, colorsOnly = false }) {
   const primary = d.primary || PRESETS[d.preset]?.primary;
   const btnColor = d.button_color || primary;
   return (
@@ -43,12 +43,12 @@ export default function ThemeEditor({ d, set }) {
               <input type="color" className="h-9 w-12 cursor-pointer rounded border bg-transparent p-0.5" value={btnColor} onChange={(e) => set({ button_color: e.target.value })} />
               {d.button_color && <button className="text-xs text-brand-600 underline" onClick={() => set({ button_color: '' })}>{t('cz.sameAsPrimary')}</button>}
             </span></Field>
-          <Field label={t('cz.buttonStyle')}><Segmented value={d.button_style} onChange={(v) => set({ button_style: v })} label={t('cz.buttonStyle')} options={[['solid', t('cz.solid')], ['soft', t('cz.soft')]]} /></Field>
-          <Field label={t('cz.buttonShape')}><Segmented value={d.button_shape} onChange={(v) => set({ button_shape: v })} label={t('cz.buttonShape')} options={[['match', t('cz.match')], ['pill', t('cz.pill')], ['square', t('cz.square')]]} /></Field>
+          {!colorsOnly && <Field label={t('cz.buttonStyle')}><Segmented value={d.button_style} onChange={(v) => set({ button_style: v })} label={t('cz.buttonStyle')} options={[['solid', t('cz.solid')], ['soft', t('cz.soft')]]} /></Field>}
+          {!colorsOnly && <Field label={t('cz.buttonShape')}><Segmented value={d.button_shape} onChange={(v) => set({ button_shape: v })} label={t('cz.buttonShape')} options={[['match', t('cz.match')], ['pill', t('cz.pill')], ['square', t('cz.square')]]} /></Field>}
         </div>
       </Panel>
 
-      <Panel title={t('cz.text')}>
+      {!colorsOnly && <Panel title={t('cz.text')}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('cz.font')}>
             <select className="input" value={d.font} onChange={(e) => set({ font: e.target.value })}>
@@ -58,8 +58,7 @@ export default function ThemeEditor({ d, set }) {
           <Field label={t('cz.density')}><Segmented value={d.density} onChange={(v) => set({ density: v })} label={t('cz.density')} options={[['comfortable', t('cz.comfortable')], ['compact', t('cz.compact')]]} /></Field>
           <Field label={t('cz.corners')}><Segmented value={d.radius} onChange={(v) => set({ radius: v })} label={t('cz.corners')} options={[['sharp', t('cz.sharp')], ['soft', t('cz.softCorners')], ['round', t('cz.round')]]} /></Field>
         </div>
-      </Panel>
-
+      </Panel>}
     </div>
   );
 }

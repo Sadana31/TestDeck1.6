@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, can, download, getSession, run } from '../api.js';
 import { useConfig } from '../config.jsx';
 import { confirmDialog, notify, promptDialog } from '../dialogs.js';
-import { t } from '../i18n/index.js';
+import { t, tStatus } from '../i18n/index.js';
 import { Badge, BinButton, Modal, PageTitle } from '../components/ui.jsx';
 import { Attachments } from '../components/Attachments.jsx';
 import DotsMenu from '../components/DotsMenu.jsx';
+import IdModal from '../components/IdModal.jsx';
 import NewRunModal from '../components/NewRunModal.jsx';
 import Pagination, { usePaged } from '../components/Pagination.jsx';
 import WherePicker, { WhereChips } from '../components/WherePicker.jsx';
@@ -73,7 +74,7 @@ function Execute({ result, locked, blockReason: lockReason, people, onClose, onC
   ) : null;
 
   return (
-    <Modal title={t('exec.title', { code: result.tc_code })} onClose={close} size="max-w-5xl">
+    <Modal title={t('exec.title', { code: result.tc_code })} onClose={close} size="max-w-5xl" footerClose>
       <p className="mb-3 whitespace-pre-line">{result.description} <Badge value={status} />
         {showTime && times.started_at && (
           <span className="ml-3 inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium tabular-nums text-slate-600" title={t('exec.timeHint')}>
@@ -133,27 +134,41 @@ function Execute({ result, locked, blockReason: lockReason, people, onClose, onC
 // Counts and percentages for one test run. Only people with "View statistics" get this far (the server checks too).
 function Stats({ sprintId }) {
   const [s, setS] = useState(null);
+  const [tab, setTab] = useState('cycle');
   useEffect(() => { run(async () => setS(await api(`/sprints/${sprintId}/stats`)))(); }, [sprintId]);
   if (!s) return <p className="text-sm text-slate-500">{t('common.loading')}</p>;
   const col = (n) => s.colors[n] || '#6b7785';
   const rows = [['Pass', 'pass'], ['Fail', 'fail'], ['Blocked', 'blocked'], ['Running', 'running'], ['Not Run', 'not_run']];
-  const table = (title, list) => (
-    <div className="min-w-0"><div className="mb-1 text-sm font-semibold">{title}</div>
+  const table = (list) => (
+    <div className="min-w-0 overflow-x-auto">
       <table className="w-full text-sm"><thead><tr className="text-left text-xs text-slate-500"><th className="py-1 font-medium"> </th>{['Total', 'Pass', 'Fail', 'Blocked', 'Not Run'].map((h) => <th key={h} className="px-1 py-1 text-right font-medium">{h}</th>)}</tr></thead>
         <tbody className="divide-y">{list.map((r) => <tr key={r.label ?? r.cycle_no}><td className="py-1">{r.label ?? `Cycle ${r.cycle_no}`}</td>{[r.total, r.pass, r.fail, r.blocked, r.not_run + r.running].map((v, i) => <td key={i} className="px-1 py-1 text-right tabular-nums">{v}</td>)}</tr>)}</tbody></table></div>);
+  const tabs = [['cycle', t('stats.byCycle'), s.cycles], ['type', t('stats.byType'), s.byType], ['app', t('stats.byApp'), s.byApplication]];
+  const Head = ({ title, sub }) => <div className="mb-2"><h3 className="text-base font-semibold">{title}</h3><p className="hint">{sub}</p></div>;
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-6">
-        <div><div className="text-3xl font-semibold tabular-nums">{s.totals.pass_rate}%</div><div className="hint">{t('stats.passRate')}</div></div>
-        <div><div className="text-3xl font-semibold tabular-nums">{s.totals.total}</div><div className="hint">{t('stats.results')}</div></div>
-        {s.time && <div><div className="text-3xl font-semibold tabular-nums">{fmtTime(s.time.average_seconds) || '0s'}</div><div className="hint">{t('stats.avgTime')}</div></div>}
-        {s.time && <div><div className="text-3xl font-semibold tabular-nums">{fmtTime(s.time.total_seconds) || '0s'}</div><div className="hint">{t('stats.totalTime')}</div></div>}
-      </div>
-      <div className="space-y-1">{rows.map(([name, k]) => (
-        <div key={k} className="flex items-center gap-3 text-sm"><span className="w-16 text-slate-600">{t(`status.${name}`) === `status.${name}` ? name : t(`status.${name}`)}</span>
-          <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200"><span className="block h-full" style={{ width: `${s.totals.total ? (100 * s.totals[k]) / s.totals.total : 0}%`, background: col(name) }} /></span>
-          <span className="w-10 text-right tabular-nums">{s.totals[k]}</span></div>))}</div>
-      <div className="grid gap-4 lg:grid-cols-3">{table(t('stats.byCycle'), s.cycles)}{table(t('stats.byType'), s.byType)}{table(t('stats.byApp'), s.byApplication)}</div>
+    <div className="space-y-6">
+      <section>
+        <Head title={t('stats.summary')} sub={t('stats.summarySub')} />
+        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-slate-200 sm:grid-cols-4">
+          {[[`${s.totals.pass_rate}%`, t('stats.passRate')], [s.totals.total, t('stats.results')],
+            ...(s.time ? [[fmtTime(s.time.average_seconds) || '0s', t('stats.avgTime')], [fmtTime(s.time.total_seconds) || '0s', t('stats.totalTime')]] : [])].map(([v, l]) => (
+            <div key={l} className="bg-white p-3"><dd className="text-2xl font-semibold tabular-nums">{v}</dd><dt className="hint">{l}</dt></div>))}
+        </dl>
+      </section>
+      <section>
+        <Head title={t('stats.status')} sub={t('stats.statusSub')} />
+        <div className="space-y-1.5">{rows.map(([name, k]) => (
+          <div key={k} className="flex items-center gap-3 text-sm"><span className="w-20 text-slate-700">{tStatus(name)}</span>
+            <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200"><span className="block h-full" style={{ width: `${s.totals.total ? (100 * s.totals[k]) / s.totals.total : 0}%`, background: col(name) }} /></span>
+            <span className="w-10 text-right tabular-nums">{s.totals[k]}</span></div>))}</div>
+      </section>
+      <section>
+        <Head title={t('stats.breakdown')} sub={t('stats.breakdownSub')} />
+        <div role="tablist" className="mb-2 inline-flex gap-1 rounded-lg bg-slate-100 p-1">
+          {tabs.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} className={`rounded-md px-3 py-1 text-sm ${tab === k ? 'bg-white font-medium shadow-sm' : 'text-slate-600'}`} onClick={() => setTab(k)}>{label}</button>)}
+        </div>
+        {table(tabs.find(([k]) => k === tab)[2])}
+      </section>
     </div>
   );
 }
@@ -168,6 +183,7 @@ export default function Execution() {
   const [people, setPeople] = useState([]);
   const [active, setActive] = useState(null);
   const [showStats, setShowStats] = useState(false);
+  const [idEdit, setIdEdit] = useState(null);
   const [q, setQ] = useState('');
   const [fStatus, setFStatus] = useState('');
   const [fRun, setFRun] = useState('');
@@ -222,11 +238,12 @@ export default function Execution() {
   // Run and cycle ids can be changed (for example to match an automation tool).
   const editId = run(async (kind) => {
     const cur = kind === 'run' ? cycle.run_code : cycle.code;
-    const code = await promptDialog(t(kind === 'run' ? 'id.editRun' : 'id.editCycle'), { value: cur, label: t('id.label') });
-    if (!code || code === cur) return;
-    await api(kind === 'run' ? `/sprints/${cycle.sprint_id}/code` : `/cycles/${cycle.id}/code`, 'PUT', { code });
-    await loadCycles();
+    setIdEdit({ kind, cur });
   });
+  const saveId = async (code) => {
+    await api(idEdit.kind === 'run' ? `/sprints/${cycle.sprint_id}/code` : `/cycles/${cycle.id}/code`, 'PUT', { code });
+    await loadCycles();
+  };
   const hint = (why) => (why ? why : undefined);
   const cycleWhy = !mayFinish ? t('hint.noEdit') : cycle?.completed_at || cycle?.run_completed_at ? t('done.alreadyCycle') : undefined;
   const runWhy = !mayFinish ? t('hint.noEdit') : cycle?.run_completed_at ? t('done.alreadyRun') : undefined;
@@ -241,7 +258,7 @@ export default function Execution() {
       <div className="grid gap-4 md:grid-cols-[18rem_1fr]">
         <aside className="space-y-2">
           <input className="input" placeholder={t('sprint.filter')} value={q} onChange={(e) => { setQ(e.target.value); }} />
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2">
             <select className="input" aria-label={t('sprint.runStatus')} value={fRun} onChange={(e) => setFRun(e.target.value)}>
               <option value="">{t('sprint.allRunStatuses')}</option>{STATUSES.map((s) => <option key={s} value={s}>{t(`cycle.${s}`)}</option>)}</select>
             <select className="input" aria-label={t('sprint.cycleStatus')} value={fStatus} onChange={(e) => setFStatus(e.target.value)}>
@@ -303,6 +320,7 @@ export default function Execution() {
         )}
       </div>
       {creating && <NewRunModal onClose={() => setCreating(false)} onCreated={async (r) => { setCreating(false); await loadCycles(); setCycleId(r.cycle_id); if (r.runs.length > 1) notify(t('run.created', { n: r.runs.length }), 'success'); }} />}
+      {idEdit && <IdModal title={t(idEdit.kind === 'run' ? 'id.editRun' : 'id.editCycle')} value={idEdit.cur} onSave={saveId} onClose={() => setIdEdit(null)} />}
       {active && <Execute key={active.id} result={active} locked={locked} blockReason={blockReason} people={people} onClose={() => setActive(null)} onChanged={() => Promise.all([loadResults(), loadCycles()])} />}
     </>
   );

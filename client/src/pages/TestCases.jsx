@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, can, download, run } from '../api.js';
+import { api, can, download, getSession, run } from '../api.js';
 import { confirmDialog, notify } from '../dialogs.js';
 import { useLookups } from '../lookups.js';
 import Pagination from '../components/Pagination.jsx';
@@ -16,8 +16,8 @@ import TestCaseForm, { emptyCase, saveCase } from '../components/TestCaseForm.js
 import { useStructure } from '../structure.jsx';
 
 const ORDER = ['id', 'application', 'module', 'submodule', 'description', 'type', 'steps', 'expected', 'status', 'atta', 'updated'];
-const START_HIDDEN = ['updated'];
-const KEY = 'testdeck.cols.v2';
+const START_HIDDEN = ['updated', 'atta'];
+const KEY = 'testdeck.cols.v3';
 
 export default function TestCases() {
   const st = useStructure();
@@ -47,11 +47,11 @@ export default function TestCases() {
   // The server filters and pages (lazy loading): only the rows on screen are fetched.
   const [tick, setTick] = useState(0);
   const load = async () => setTick((n) => n + 1);
-  const filter = () => new URLSearchParams(Object.entries({ search, status, type, ...(sel.kind === 'project' ? { project_id: sel.id } : sel.kind === 'app' ? { application_id: sel.id } : sel.kind === 'mod' ? { module_id: sel.id } : {}) }).filter(([, v]) => v)).toString();
+  const filter = () => new URLSearchParams(Object.entries({ search, status, type, ...(sel.kind === 'all' ? { project_id: st.projectId } : sel.kind === 'app' ? { application_id: sel.id } : sel.kind === 'mod' ? { module_id: sel.id } : {}) }).filter(([, v]) => v)).toString();
   useEffect(() => {
     const h = setTimeout(run(async () => setData(await api(`/test-cases?${filter()}&page=${pg.page}&pageSize=${pg.size}`))), 200);
     return () => clearTimeout(h);
-  }, [search, status, type, sel, pg, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [search, status, type, sel, pg, tick, st.projectId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { run(async () => setCounts(await api('/test-cases/counts')))(); }, [tick]);
   useEffect(() => { setPg((p) => ({ ...p, page: 1 })); }, [search, status, type, sel]);
   const toggle = (id) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -80,8 +80,7 @@ export default function TestCases() {
 
   const rows = data.rows;
   const countFor = (s) => {
-    if (s.kind === 'all') return counts.reduce((n, c) => n + c.n, 0);
-    if (s.kind === 'project') return counts.filter((c) => st.appsOf(s.id).some((a) => a.id === c.application_id)).reduce((n, c) => n + c.n, 0);
+    if (s.kind === 'all') return counts.filter((c) => st.appsOf(st.projectId).some((a) => a.id === c.application_id)).reduce((n, c) => n + c.n, 0);
     if (s.kind === 'app') return counts.filter((c) => c.application_id === s.id).reduce((n, c) => n + c.n, 0);
     const ids = st.descendants(s.id);
     return counts.filter((c) => ids.has(c.module_id)).reduce((n, c) => n + c.n, 0);
@@ -100,13 +99,20 @@ export default function TestCases() {
     await api(`/test-cases/${c.id}`, 'DELETE');
     await load();
   });
+  const bulkDelete = run(async () => {
+    if (!(await confirmDialog(t('bulk.confirm', { n: picked.size })))) return;
+    const r = await api('/test-cases/bulk-delete', 'POST', { ids: [...picked] });
+    setPicked(new Set());
+    notify(t('bulk.done', { n: r.deleted }) + (r.skipped.length ? ' ' + t('bulk.skipped', { n: r.skipped.length }) : ''), r.skipped.length ? 'error' : 'success');
+    await load();
+  });
   const importFile = run(async (f) => {
     if (!f) return;
     const r = await api('/import', 'POST', f);
     notify(t('tc.imported', { n: r.created }), 'success');
     await Promise.all([load(), st.reload()]);
   });
-  const nCols = shown.length + 3;
+  const nCols = shown.length + 2;
   const allHere = rows.length > 0 && rows.every((r) => picked.has(r.id));
   const openRow = (c) => setEditing({ ...c, steps: c.steps.map((s) => ({ ...s, _files: [] })), _files: [] });
 
@@ -152,6 +158,7 @@ export default function TestCases() {
             <span className="mr-auto font-medium">{t('pick.selected', { n: picked.size })}</span>
             {can('tc.write') && <button className="btn" onClick={() => setDlg('suite')}>{t('tc.createSuite')}</button>}
             {can('sprint.write') && <button className="btn-primary" onClick={() => setDlg('run')}>{t('tc.createRun')}</button>}
+            {(getSession()?.roles || []).includes('admin') && can('tc.delete') && <button className="btn text-red-700" onClick={bulkDelete}>{t('bulk.delete', { n: picked.size })}</button>}
             <button className="btn" onClick={() => setPicked(new Set())}>{t('pick.clear')}</button>
           </div>)}
 
@@ -160,7 +167,6 @@ export default function TestCases() {
             <thead className="border-b">
               <tr>
                 <th className="th w-9"><input type="checkbox" aria-label={t('pick.page')} checked={allHere} onChange={() => setPicked((s) => { const n = new Set(s); rows.forEach((r) => (allHere ? n.delete(r.id) : n.add(r.id))); return n; })} /></th>
-                <th className="th w-16"></th>
                 {shown.map((k) => (
                   <th key={k} className="th cursor-grab select-none" draggable title={t('tc.dragTitle')}
                     onDragStart={() => setDrag(k)} onDragOver={(e) => e.preventDefault()} onDrop={() => { move(drag, k); setDrag(null); }}>{t(COLS[k][0])}</th>
@@ -185,12 +191,9 @@ export default function TestCases() {
               {rows.map((c) => (
                 <tr key={c.id} onDoubleClick={(e) => { if (!e.target.closest('button,a,input,select')) openRow(c); }} title={t('tc.dblHint')} className={`group ${c.status === 'Obsolete' ? 'text-slate-400' : ''}`}>
                   <td className="td w-9"><input type="checkbox" aria-label={c.tc_code} checked={picked.has(c.id)} onChange={() => toggle(c.id)} /></td>
-                  <td className="td w-10">
-                    <button className="btn !px-2.5 !py-1 text-brand-600" title={can('tc.write') ? t('common.edit') : t('common.view')} onClick={() => openRow(c)}>{can('tc.write') ? t('common.edit') : t('common.view')}</button>
-                  </td>
                   {shown.map((k) => <td key={k} className="td">{COLS[k][1](c)}</td>)}
                   <td className="td whitespace-nowrap text-right">
-                    
+                    <button className="btn !px-2.5 !py-1 text-brand-600" onClick={() => openRow(c)}>{can('tc.write') ? t('common.edit') : t('common.view')}</button>
                     {can('tc.delete') && <BinButton className="opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100" label={t('common.delete')} onClick={() => remove(c)} />}
                   </td>
                 </tr>

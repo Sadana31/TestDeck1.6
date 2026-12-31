@@ -7,6 +7,7 @@ import SignIn from './settings/SignIn.jsx';
 import Email from './settings/Email.jsx';
 import Lookups from './settings/Lookups.jsx';
 import Users from './settings/Users.jsx';
+import Projects from './settings/Projects.jsx';
 import Roles from './settings/Roles.jsx';
 import Snapshots from './settings/Snapshots.jsx';
 import Monitoring from './Monitoring.jsx';
@@ -15,7 +16,7 @@ import Monitoring from './Monitoring.jsx';
 const GROUPS = [
   ['workspace', [['general', 'sliders', General], ['customize', 'palette', Customize], ['colors', 'tag', Colors]]],
   ['access', [['signin', 'shield', SignIn], ['users', 'users', Users], ['roles', 'key', Roles]]],
-  ['testing', [['lookups', 'server', Lookups], ['email', 'mail', Email]]],
+  ['testing', [['projects', 'folder', Projects], ['lookups', 'server', Lookups], ['email', 'mail', Email]]],
   ['system', [['snapshots', 'camera', Snapshots], ['monitoring', 'activity', Monitoring]]],
 ];
 const ALL = GROUPS.flatMap(([, items]) => items);

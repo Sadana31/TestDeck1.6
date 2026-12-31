@@ -66,6 +66,20 @@ export function adminRoutes(router) {
     res.json({ ok: true });
   }));
 
+  // ---- test case statuses (the status list of a test case)
+  router.get('/admin/review-statuses', admin, wrap(async (req, res) => res.json((await q(req, 'SELECT name, color, sort FROM reviewStatuses ORDER BY sort')).rows)));
+  router.post('/admin/review-statuses', admin, wrap(async (req, res) => {
+    const name = text(req.body?.name, 40);
+    if (!name) throw fail(400, M.lookupInvalid);
+    await tx(req.user, (c) => c.query("INSERT INTO reviewStatuses (name, sort, color) SELECT @p1, ISNULL(MAX(sort),0)+1, '#6b7785' FROM reviewStatuses WHERE NOT EXISTS (SELECT 1 FROM reviewStatuses WHERE name=@p1)", [name]));
+    res.status(201).json({ ok: true });
+  }));
+  router.delete('/admin/review-statuses/:name', admin, wrap(async (req, res) => {
+    if (['Draft', 'Obsolete'].includes(req.params.name)) throw fail(409, M.statusKeep);
+    await q(req, 'DELETE FROM reviewStatuses WHERE name=@p1', [req.params.name]); // 547 when test cases use it
+    res.json({ ok: true });
+  }));
+
   // ---- theme (the same for everybody; each person can still choose dark mode)
   const cleanTheme = (b) => {
     const theme = {};
@@ -87,6 +101,12 @@ export function adminRoutes(router) {
     res.json({ theme });
   }));
   // Every role may choose its own colours; they sit on top of the company theme for that person only.
+  router.put('/me/lang', wrap(async (req, res) => {
+    const lang = String(req.body?.lang || '');
+    if (!/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(lang)) throw fail(400, M.langInvalid);
+    await q(req, 'UPDATE users SET lang=@p2 WHERE userid=@p1', [req.user, lang]);
+    res.json({ lang });
+  }));
   router.put('/me/theme', wrap(async (req, res) => {
     const theme = req.body?.reset ? null : JSON.stringify(cleanTheme(req.body || {}));
     await q(req, 'UPDATE users SET theme=@p2 WHERE userid=@p1', [req.user, theme]);

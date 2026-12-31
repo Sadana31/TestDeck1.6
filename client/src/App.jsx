@@ -1,7 +1,9 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { api, can, setSession } from './api.js';
 import { ConfigContext } from './config.jsx';
-import { t, getLang, setLang, LOCALES, LANG_NAMES } from './i18n/index.js';
+import { t, getLang, LOCALES, LANG_NAMES } from './i18n/index.js';
+import { applySavedLang, chooseLang } from './langPref.js';
+import { ProjectGate, ProjectSwitch } from './components/ProjectGate.jsx';
 import { StructureProvider } from './structure.jsx';
 import { applyTheme, cacheTheme, useDark } from './theme.js';
 import Sidebar from './components/Sidebar.jsx';
@@ -38,7 +40,7 @@ function Main() {
 
   const reloadConfig = useCallback(async () => setCfg(await api('/settings')), []);
   useEffect(() => { reloadConfig().catch(() => setError(t('app.unreachable'))); }, [reloadConfig]);
-  useEffect(() => { document.title = cfg.company_name; }, [cfg.company_name]);
+  useEffect(() => { document.title = cfg.company_name; document.documentElement.lang = getLang(); }, [cfg.company_name]);
   useEffect(() => { applyTheme({ ...cfg.theme, ...(session?.theme || {}) }, dark); }, [cfg.theme, session?.theme, dark]);
   useEffect(() => { if (cfg.review.length) cacheTheme(cfg.theme); }, [cfg.theme, cfg.review.length]);
   useEffect(() => {
@@ -50,6 +52,7 @@ function Main() {
   // The cookie from an earlier visit may still be valid: ask the server who we are (also refreshes role permissions).
   useEffect(() => { api('/me').then((s) => { setSession(s); setSess(s); }).catch(() => setSess(null)); }, []);
 
+  useEffect(() => { applySavedLang(session); }, [session]);
   const logout = async () => { await api('/logout', 'POST').catch(() => {}); setSession(null); setSess(null); setChangingPw(false); location.hash = ''; };
 
   if (error) return <p className="m-8 rounded bg-red-50 p-4 text-red-800">{error}</p>;
@@ -67,6 +70,7 @@ function Main() {
   return (
     <ConfigContext.Provider value={cfg}>
       <StructureProvider>
+        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-2" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>{t('app.skip')}</a>
         <div className="flex min-h-screen">
           <Sidebar brand={cfg.company_name} label="Main" toggleLabel={t('app.menu')} collapsed={!navOpen} onToggle={() => toggleNav(!navOpen)}
             current={page} onNavigate={() => innerWidth < 768 && setNavOpen(false)}
@@ -74,12 +78,15 @@ function Main() {
           <div className="min-w-0 flex-1">
             <header className="sticky top-0 z-20 flex items-center gap-3 border-b bg-white px-4 py-2.5">
               <span className="mr-auto font-semibold">{t(`nav.${page}`)}</span>
+              <ProjectSwitch />
               <ThemeToggle onPage />
               <UserMenu session={session} onPassword={() => setChangingPw(true)} onAppearance={() => setAppearance(true)} onLogout={logout} />
             </header>
-            <main className="mx-auto max-w-[96rem] p-4 sm:p-6">
+            <main id="main" tabIndex={-1} className="mx-auto outline-none max-w-[96rem] p-4 sm:p-6">
               <Suspense fallback={<p className="text-slate-500">{t('common.loading')}</p>}>
-                {page === 'settings' ? <Settings reloadConfig={reloadConfig} section={hash.split('/')[1] || 'general'} /> : <Page />}
+                <ProjectGate onSettings={page === 'settings'}>
+                  {page === 'settings' ? <Settings reloadConfig={reloadConfig} section={hash.split('/')[1] || 'general'} /> : <Page />}
+                </ProjectGate>
               </Suspense>
             </main>
           </div>
@@ -111,7 +118,7 @@ function UserMenu({ session, onPassword, onAppearance, onLogout }) {
         <div role="menu" className="card absolute right-0 z-30 mt-1 w-52 overflow-hidden !p-0">
           <button role="menuitem" className={item} onClick={() => { setOpen(false); onAppearance(); }}>{t('my.title')}</button>
           <label className="block px-3 py-2 text-sm"><span className="mb-1 block text-xs text-slate-500">{t('lang.title')}</span>
-            <select className="input" value={getLang()} onChange={(e) => setLang(e.target.value)}>
+            <select className="input" value={getLang()} onChange={(e) => chooseLang(e.target.value)}>
               {Object.keys(LOCALES).map((k) => <option key={k} value={k}>{LANG_NAMES[k]}</option>)}</select></label>
           {session.auth_type === 'local' && <button role="menuitem" className={item} onClick={() => { setOpen(false); onPassword(); }}>{t('app.changePassword')}</button>}
           <button role="menuitem" className={item} onClick={onLogout}>{t('app.logout')}</button>

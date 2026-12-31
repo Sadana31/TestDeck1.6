@@ -44,7 +44,7 @@ export default function SideTree({ sel, onSelect, countFor }) {
   const Row = ({ kind, node, depth, children, hasKids, appId }) => {
     const key = kind + node.id;
     const on = sel.kind === kind && sel.id === node.id;
-    const level = kind === 'project' ? 'project' : kind === 'app' ? 'app' : depth === 2 ? 'mod' : 'sub';
+    const level = kind === 'app' ? 'app' : depth === 2 ? 'mod' : 'sub';
     return (
       <div className={level === 'project' ? 'mt-3' : level === 'app' ? 'mt-1.5' : ''}>
         <div className={`group flex items-center gap-1 rounded-md px-1.5 transition-colors ${LOOK[level]} ${on ? '!bg-brand-100 ring-1 ring-brand-600/40' : level === 'app' || level === 'project' ? '' : 'hover:bg-slate-100'}`}>
@@ -72,21 +72,17 @@ export default function SideTree({ sel, onSelect, countFor }) {
       <div className="mb-1 flex items-center justify-between px-1">
         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t('tree.title')}</span>
         <span className="flex gap-1">
-          {can('struct.write') && <button className="text-xs text-brand-600" onClick={() => setModal({ kind: 'project' })}>{t('tree.addProject')}</button>}
+          {can('struct.write') && <button className="text-xs text-brand-600" onClick={() => setModal({ kind: 'app', projectId: st.projectId })}>{t('tree.newAppBtn')}</button>}
           <button className="text-xs" title={t('tree.hide')} onClick={toggleHidden}>«</button>
         </span>
       </div>
       <button className={`mb-1 w-full rounded-lg px-2 py-1 text-left text-sm transition-colors ${sel.kind === 'all' ? 'bg-brand-100 font-semibold' : 'hover:bg-slate-100'}`} onClick={() => onSelect({ kind: 'all' })}>
         {t('tree.all')} <span className="float-right text-xs text-slate-400">{countFor({ kind: 'all' })}</span>
       </button>
-      {st.projects.map((p) => (
-        <Row key={p.id} kind="project" node={p} depth={0} hasKids={st.appsOf(p.id).length > 0}>
-          {st.appsOf(p.id).map((a) => (
-            <Row key={a.id} kind="app" node={a} depth={1} appId={a.id} hasKids={st.kids(a.id, null).length > 0}>{mods(a.id, null, 2)}</Row>
-          ))}
-        </Row>
+      {st.appsOf(st.projectId).map((a) => (
+        <Row key={a.id} kind="app" node={a} depth={1} appId={a.id} hasKids={st.kids(a.id, null).length > 0}>{mods(a.id, null, 2)}</Row>
       ))}
-      {modal && <EntityModal {...modal} projects={st.projects} onClose={() => setModal(null)} onSaved={() => st.reload()} />}
+      {modal && <EntityModal {...modal} projects={st.projects.filter((p) => p.id === st.projectId)} onClose={() => setModal(null)} onSaved={() => st.reload()} />}
     </aside>
   );
 }

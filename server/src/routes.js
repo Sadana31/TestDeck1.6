@@ -132,7 +132,7 @@ const userTheme = async (userid) => {
   try { return JSON.parse((await query('SELECT theme FROM users WHERE userid=@p1', [userid])).rows[0]?.theme || '{}'); } catch { return {}; }
 };
 const profile = (a, role) => ({ userid: a.userid, display_name: a.display_name || '', email: a.email || '', auth_type: a.auth_type, must_change: !!a.must_change,
-  role: role.name, roles: role.names || [role.name], role_label: role.label, perms: role.perms, landing: role.landing });
+  lang: a.lang || null, role: role.name, roles: role.names || [role.name], role_label: role.label, perms: role.perms, landing: role.landing });
 
 // No login needed: configuration for the login screen, and login itself.
 export function publicRoutes(router) {
@@ -144,7 +144,7 @@ export function publicRoutes(router) {
     if (wait) throw fail(429, M.locked(wait));
     const bad = () => { recordFailure(key); return fail(401, M.badLogin); };
     if (!validUser(userid) || !password) throw bad();
-    let u = (await query('SELECT userid, role_name, active, auth_type, password_hash, must_change, display_name, email FROM users WHERE userid=@p1', [userid])).rows[0];
+    let u = (await query('SELECT userid, role_name, active, auth_type, password_hash, must_change, display_name, email, lang FROM users WHERE userid=@p1', [userid])).rows[0];
     let info = null;
     if (u?.auth_type === 'local') {
       if (!(await verifyPassword(password, u.password_hash))) throw bad();
@@ -157,7 +157,7 @@ export function publicRoutes(router) {
         if (!(await getRole(cfg.ldap_default_role))) throw fail(403, M.noAccess);
         await query("INSERT INTO users (userid, role_name, auth_type, display_name, email) VALUES (@p1,@p2,'ldap',@p3,@p4)",
           [userid, cfg.ldap_default_role, info.name || null, info.email || null], userid);
-        u = (await query('SELECT userid, role_name, active, auth_type, must_change, display_name, email FROM users WHERE userid=@p1', [userid])).rows[0];
+        u = (await query('SELECT userid, role_name, active, auth_type, must_change, display_name, email, lang FROM users WHERE userid=@p1', [userid])).rows[0];
       }
     }
     if (!u.active) throw fail(403, M.userInactive);
@@ -402,18 +402,28 @@ export function privateRoutes(router) {
     await removeFiles(_files);
     res.json(tc);
   }));
-  router.delete('/test-cases/:id', need('tc.delete'), wrap(async (req, res) => {
+  const deleteCase = async (user, id) => {
     let files;
     try {
-      files = await tx(req.user, async (c) => {
-        const names = await purgeAttachments(c, `test_case_id=@p1 OR ${attachmentsOfSteps(STEPS_OF_TC)}`, [req.params.id]);
-        await c.query('DELETE FROM testSuiteCases WHERE test_case_id=@p1', [req.params.id]);
-        await c.query('DELETE FROM testCases WHERE id=@p1', [req.params.id]);
+      files = await tx(user, async (c) => {
+        const names = await purgeAttachments(c, `test_case_id=@p1 OR ${attachmentsOfSteps(STEPS_OF_TC)}`, [id]);
+        await c.query('DELETE FROM testSuiteCases WHERE test_case_id=@p1', [id]);
+        await c.query('DELETE FROM testCases WHERE id=@p1', [id]);
         return names;
       });
     } catch (e) { throw e.number === 547 ? fail(409, M.tcInUse) : e; }
     await removeFiles(files);
-    res.json({ ok: true });
+  };
+  router.delete('/test-cases/:id', need('tc.delete'), wrap(async (req, res) => { await deleteCase(req.user, req.params.id); res.json({ ok: true }); }));
+  // Bulk delete: administrators only. Cases used in a test run are skipped and reported.
+  router.post('/test-cases/bulk-delete', need('tc.delete'), wrap(async (req, res) => {
+    if (!(req.role.names || [req.role.name]).includes('admin')) throw fail(403, M.adminOnly);
+    const ids = [...new Set((req.body?.ids || []).map(Number).filter(Number.isInteger))].slice(0, 500);
+    const skipped = []; let deleted = 0;
+    for (const id of ids) {
+      try { await deleteCase(req.user, id); deleted++; } catch (e) { if (e.status === 409 || e.statusCode === 409) skipped.push(id); else throw e; }
+    }
+    res.json({ deleted, skipped });
   }));
   // Files of a test case and of its steps (the expected screenshots).
   router.get('/test-cases/:id/attachments', wrap(async (req, res) => {
@@ -430,7 +440,7 @@ export function privateRoutes(router) {
     const cases = template ? [] : withSteps((await q(req, sql)).rows);
     res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="${template ? 'test-case-template' : 'test-cases'}.xlsx"` });
-    res.send(await buildWorkbook(template ? HEADERS : exportHeaders(), casesToRows(cases, !template)));
+    res.send(await buildWorkbook(template ? exportHeaders().slice(1) : exportHeaders(), casesToRows(cases, !template)));
   }));
   router.post('/import', need('tc.write'), (req, res, next) => router.rawBody(req, res, next), wrap(async (req, res) => {
     if (!req.body?.length) throw fail(400, M.noFile);

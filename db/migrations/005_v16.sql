@@ -1,3 +1,12 @@
+-- Clean up leftovers of an interrupted earlier run, then create (drop and create if the object exists).
+IF EXISTS (SELECT 1 FROM sys.indexes WHERE name=N'uq_testCases_code' AND object_id=OBJECT_ID(N'testCases')) DROP INDEX uq_testCases_code ON testCases;
+IF EXISTS (SELECT 1 FROM sys.indexes WHERE name=N'uq_sprints_code' AND object_id=OBJECT_ID(N'sprints')) DROP INDEX uq_sprints_code ON sprints;
+IF EXISTS (SELECT 1 FROM sys.indexes WHERE name=N'uq_cycles_code' AND object_id=OBJECT_ID(N'cycles')) DROP INDEX uq_cycles_code ON cycles;
+IF OBJECT_ID(N'userApps', N'U') IS NOT NULL DROP TABLE userApps;
+IF OBJECT_ID(N'userProjects', N'U') IS NOT NULL DROP TABLE userProjects;
+IF OBJECT_ID(N'userRoles', N'U') IS NOT NULL DROP TABLE userRoles;
+IF OBJECT_ID(N'projects', N'U') IS NOT NULL DROP TABLE projects;
+GO
 -- v1.6: projects, application short codes, stored test case codes, run/cycle ids, several roles per user, per-user project/app access.
 CREATE TABLE projects (
   id int IDENTITY(1,1) PRIMARY KEY,

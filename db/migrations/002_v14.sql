@@ -1,3 +1,10 @@
+-- Clean up leftovers of an interrupted earlier run, then create (drop and create if the object exists).
+IF OBJECT_ID(N'mailLog', N'U') IS NOT NULL DROP TABLE mailLog;
+IF OBJECT_ID(N'sessions', N'U') IS NOT NULL DROP TABLE sessions;
+IF OBJECT_ID(N'devices', N'U') IS NOT NULL DROP TABLE devices;
+IF OBJECT_ID(N'operatingSystems', N'U') IS NOT NULL DROP TABLE operatingSystems;
+IF OBJECT_ID(N'environments', N'U') IS NOT NULL DROP TABLE environments;
+GO
 -- TestDeck v1.4: sign-in with passwords / LDAP, environments, operating systems, devices, themes, email.
 -- Applied automatically by the server on start (safe to upgrade from v1.3).
 

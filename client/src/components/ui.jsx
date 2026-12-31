@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useConfig } from '../config.jsx';
 import { t, tStatus } from '../i18n/index.js';
 import { mix, useDark } from '../theme.js';
@@ -19,17 +20,37 @@ export const Badge = ({ value }) => {
   );
 };
 
-export const Modal = ({ title, onClose, children, size = 'max-w-2xl', tall = false }) => (
-  <div className="fixed inset-0 z-20 flex items-start justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-[2px]">
-    <div className={`card my-4 w-full ${size} !p-0 shadow-2xl`} role="dialog" aria-label={title}>
-      <div className="flex items-center justify-between rounded-t-[inherit] border-b bg-slate-50 px-5 py-3.5">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        <button className="btn" onClick={onClose}>{t('common.close')}</button>
+// Modal dialog: rendered at the end of the page (so it is never inside another form), takes the focus when it opens,
+// keeps Tab inside, closes with Escape and gives the focus back afterwards.
+export function Modal({ title, onClose, children, size = 'max-w-2xl', tall = false, footerClose = false }) {
+  const box = useRef(null);
+  useEffect(() => {
+    const before = document.activeElement;
+    const first = box.current?.querySelector('[autofocus],input:not([type=hidden]),textarea,select') || box.current;
+    first?.focus();
+    return () => { try { before?.focus?.(); } catch { /* gone */ } };
+  }, []);
+  const key = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
+    if (e.key !== 'Tab') return;
+    const items = [...box.current.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]):not(.sr-only),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])')];
+    if (!items.length) return;
+    const [f, l] = [items[0], items[items.length - 1]];
+    if (e.shiftKey && (document.activeElement === f || document.activeElement === box.current)) { e.preventDefault(); l.focus(); }
+    else if (!e.shiftKey && document.activeElement === l) { e.preventDefault(); f.focus(); }
+  };
+  return createPortal(
+    <div className="fixed inset-0 z-20 flex items-start justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-[2px]" onKeyDown={key}>
+      <div ref={box} tabIndex={-1} className={`card my-4 w-full ${size} !p-0 shadow-2xl outline-none`} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="flex items-center justify-between rounded-t-[inherit] border-b bg-slate-50 px-5 py-3.5">
+          <h2 className="text-lg font-semibold">{title}</h2>
+          <button type="button" className="rounded-md px-2.5 py-1 text-lg leading-none text-slate-600 hover:bg-slate-200" aria-label={t('common.close')} title={t('common.close')} onClick={onClose}>✕</button>
+        </div>
+        <div className={`p-5 ${tall ? 'min-h-[75vh]' : ''}`}>{children}</div>
+        {footerClose && <div className="flex justify-end border-t px-5 py-3"><button type="button" className="btn" onClick={onClose}>{t('common.close')}</button></div>}
       </div>
-      <div className={`p-5 ${tall ? 'min-h-[75vh]' : ''}`}>{children}</div>
-    </div>
-  </div>
-);
+    </div>, document.body);
+}
 
 export const PageTitle = ({ title, subtitle, children }) => (
   <div className="mb-4 flex flex-wrap items-end gap-3">

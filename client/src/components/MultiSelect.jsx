@@ -11,13 +11,13 @@ export default function MultiSelect({ options, value, onChange, placeholder, dis
   const add = (v) => { onChange([...value, v]); setText(''); box.current?.focus(); };
   return (
     <div className="relative">
-      <div className={`flex flex-wrap items-center gap-1.5 rounded-lg border bg-white p-1.5 ${disabled ? 'opacity-60' : ''}`}>
+      <div onClick={() => box.current?.focus()} className={`flex flex-wrap items-center gap-1.5 rounded-lg border bg-white p-1.5 ${disabled ? 'opacity-60' : ''}`}>
         {value.map((v, i) => (
           <span key={v} className="inline-flex items-center gap-1 rounded-md bg-brand-100 px-2 py-0.5 text-sm text-slate-800">
             {label(v)}{i === 0 && value.length > 1 && <span className="text-[10px] uppercase text-slate-500">{t('ms.main')}</span>}
             {!disabled && <button type="button" className="text-slate-500 hover:text-red-600" aria-label={`${t('common.remove')} ${label(v)}`} onClick={() => onChange(value.filter((x) => x !== v))}>✕</button>}
           </span>))}
-        <input ref={box} className="min-w-28 flex-1 bg-transparent px-1 py-0.5 text-sm outline-none" disabled={disabled} aria-label={ariaLabel} placeholder={value.length ? '' : placeholder}
+        <input ref={box} role="combobox" aria-expanded={open} aria-autocomplete="list" className="min-w-28 flex-1 bg-transparent px-1 py-0.5 text-sm outline-none" disabled={disabled} aria-label={ariaLabel} placeholder={value.length ? '' : placeholder}
           value={text} onChange={(e) => { setText(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (left[0]) add(left[0].value); } if (e.key === 'Backspace' && !text && value.length) onChange(value.slice(0, -1)); }} />
       </div>

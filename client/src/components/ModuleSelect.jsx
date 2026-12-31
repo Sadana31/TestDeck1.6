@@ -10,8 +10,7 @@ export default function ModuleSelect({ value, onChange, className = '', readOnly
   const st = useStructure();
   const canAdd = can('struct.write') && !readOnly;
   const [addApp, setAddApp] = useState(false);
-  const [project, setProject] = useState(st.projectOf(value.application_id)?.id || '');
-  const apps = project ? st.appsOf(Number(project)) : st.applications;
+  const apps = st.appsOf(st.projectId);
   const flat = [];
   const walk = (parent) => st.kids(value.application_id, parent).forEach((m) => { flat.push(m); walk(m.id); });
   if (value.application_id) walk(null);
@@ -34,12 +33,10 @@ export default function ModuleSelect({ value, onChange, className = '', readOnly
 
   return (
     <div className={`flex flex-wrap gap-2 ${className}`}>
-      <select className="input !w-auto min-w-36 flex-1" aria-label={t('tree.project')} value={project} disabled={readOnly} onChange={(e) => { setProject(e.target.value); onChange({ application_id: null, module_id: null }); }}>
-        <option value="">{t('ms.project')}</option>{st.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
       <select className="input !w-auto min-w-36 flex-1" aria-label={t('tc.application')} value={value.application_id || ''} onChange={pickApp} disabled={readOnly} title={readOnly ? t('hint.noEdit') : undefined}>
         <option value="">{t('ms.application')}</option>
         {apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        {canAdd && project && <option value="__add">{t('ms.addApp')}</option>}
+        {canAdd && <option value="__add">{t('ms.addApp')}</option>}
       </select>
       <select className="input !w-auto min-w-36 flex-1" aria-label={t('tc.module')} value={value.module_id || ''} onChange={pickModule} disabled={readOnly || !value.application_id}
         title={readOnly ? t('hint.noEdit') : !value.application_id ? t('hint.pickApp') : undefined}>
@@ -48,7 +45,7 @@ export default function ModuleSelect({ value, onChange, className = '', readOnly
         {canAdd && <option value="__add">{t('ms.addModule')}</option>}
         {canAdd && <option value="__sub" disabled={!value.module_id} title={!value.module_id ? t('hint.pickModuleFirst') : undefined}>{t('ms.addSub')}</option>}
       </select>
-      {addApp && <EntityModal kind="app" projectId={Number(project)} projects={st.projects} onClose={() => setAddApp(false)} onSaved={async (a) => { await st.reload(); onChange({ application_id: a.id, module_id: null }); }} />}
+      {addApp && <EntityModal kind="app" projectId={st.projectId} projects={st.projects.filter((p) => p.id === st.projectId)} onClose={() => setAddApp(false)} onSaved={async (a) => { await st.reload(); onChange({ application_id: a.id, module_id: null }); }} />}
     </div>
   );
 }

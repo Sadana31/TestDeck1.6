@@ -4,7 +4,8 @@ import AuthShell from '../components/AuthShell.jsx';
 import Icon from '../components/Icon.jsx';
 import { Field, Modal, Notice } from '../components/ui.jsx';
 import { useConfig } from '../config.jsx';
-import { t, getLang, setLang, LOCALES, LANG_NAMES } from '../i18n/index.js';
+import { t, getLang, LOCALES, LANG_NAMES } from '../i18n/index.js';
+import { chooseLang } from '../langPref.js';
 
 function Forgot({ onClose }) {
   const [who, setWho] = useState('');
@@ -70,7 +71,7 @@ export default function Login({ onLogin }) {
           {busy ? t('login.signingIn') : t('login.submit')}
         </button>
         <p className="text-center"><button type="button" className="text-sm text-brand-600 hover:underline" onClick={() => setForgot(true)}>{t('forgot.link')}</button></p>
-        <p className="text-center"><select aria-label={t('lang.title')} className="input !w-auto text-sm" value={getLang()} onChange={(e) => setLang(e.target.value)}>
+        <p className="text-center"><select aria-label={t('lang.title')} className="input !w-auto text-sm" value={getLang()} onChange={(e) => chooseLang(e.target.value)}>
           {Object.keys(LOCALES).map((k) => <option key={k} value={k}>{LANG_NAMES[k]}</option>)}</select></p>
         <p className="hint text-center">{ldap_enabled ? t('login.noteLdap') : t('login.note')}</p>
       </form>

@@ -2,18 +2,15 @@
 // the Step Expected Results cell uses the same numbers. Test case ids are assigned automatically, so the
 // template has no TC ID column (an export has one for reference; import ignores it).
 export const HEADERS = ['Application', 'Module Path', 'Description', 'Expected Result', 'Status', 'Steps', 'Step Expected Results', 'Type'];
-export const exportHeaders = () => [HEADERS[0], HEADERS[1], 'TC ID', ...HEADERS.slice(2)];
+export const exportHeaders = () => ['TC ID', 'Description', 'Steps', 'Expected Result', 'Status', 'Application', 'Module Path', 'Step Expected Results', 'Type'];
 
 const flat = (s) => String(s || '').replace(/\s*\r?\n\s*/g, ' ').trim();
 const numbered = (list) => list.map(([n, text]) => `${n}. ${flat(text)}`).join('\n');
 
+// Export: TC ID first (import ignores it). Template (withId=false): the same columns without TC ID.
 export function casesToRows(cases, withId = true) {
-  return cases.map((t) => {
-    const row = [t.application, t.module_path, ...(withId ? [t.tc_code] : []), t.description, t.expected_result, t.status,
-      numbered(t.steps.map((s, i) => [i + 1, s.action])),
-      numbered(t.steps.map((s, i) => [i + 1, s.expected]).filter(([, text]) => flat(text))), t.type || ''];
-    return row;
-  });
+  return cases.map((t) => [...(withId ? [t.tc_code] : []), t.description, numbered(t.steps.map((s, i) => [i + 1, s.action])), t.expected_result,
+    t.status, t.application, t.module_path, numbered(t.steps.map((s, i) => [i + 1, s.expected]).filter(([, text]) => flat(text))), t.type || '']);
 }
 
 // "1. a\n2. b" -> Map(1->'a', 2->'b'). Without any numbers, each line is its own step.

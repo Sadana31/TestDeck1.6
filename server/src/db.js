@@ -2,15 +2,18 @@ import './env.js';
 const e0 = process.env;
 // MSSQL_AUTH=windows logs in with the Windows account that runs TestDeck (integrated security, no password).
 // That needs the optional package msnodesqlv8 and the Microsoft ODBC driver; SQL logins use the pure JavaScript driver.
-export const WINDOWS_AUTH = String(e0.MSSQL_AUTH || 'sql').toLowerCase() === 'windows';
+// MSSQL_AUTH=sql (user + password), windows (the Windows account that runs TestDeck, integrated security)
+// or auto (default: the SQL login if MSSQL_USER and MSSQL_PASSWORD are filled in, and the Windows login as the other choice).
+// Windows login needs the optional package msnodesqlv8 and the Microsoft ODBC driver.
+const MODE = String(e0.MSSQL_AUTH || 'auto').toLowerCase();
+const haveSql = !!(e0.MSSQL_USER && e0.MSSQL_PASSWORD);
+export let WINDOWS_AUTH = MODE === 'windows' || (MODE === 'auto' && !haveSql);
 let sql;
-if (WINDOWS_AUTH) {
-  try { sql = (await import('mssql/msnodesqlv8.js')).default; } catch (err) {
-    console.error('\nMSSQL_AUTH=windows needs the package msnodesqlv8. Run "npm install" in the server folder (see README, Windows login).');
-    console.error(err.message);
-    process.exit(1);
-  }
-} else sql = (await import('mssql')).default;
+const drivers = {};
+async function driver(win) {
+  if (!drivers[win]) drivers[win] = win ? (await import('mssql/msnodesqlv8.js')).default : (await import('mssql')).default;
+  return drivers[win];
+}
 import { readdir, readFile } from 'node:fs/promises';
 
 const e = process.env;
@@ -72,12 +75,24 @@ export const direct = (text, params) => new Conn(pool).query(text, params);
 
 export async function connect() {
   if (!/^[A-Za-z0-9_]+$/.test(DB_NAME)) throw new Error('MSSQL_DATABASE may only contain letters, digits and _');
-  const master = await new sql.ConnectionPool(config('master')).connect();
-  try {
-    const r = await master.request().input('n', sql.NVarChar(128), DB_NAME).query('SELECT DB_ID(@n) AS id');
-    if (r.recordset[0].id === null) { await master.request().batch(`CREATE DATABASE [${DB_NAME}]`); console.log(`Created database ${DB_NAME}`); }
-  } finally { await master.close(); }
-  pool = await new sql.ConnectionPool(config(DB_NAME)).connect();
+  const order = MODE === 'auto' ? [WINDOWS_AUTH, !WINDOWS_AUTH] : [WINDOWS_AUTH];
+  let last;
+  for (const win of order) {
+    try {
+      sql = await driver(win); WINDOWS_AUTH = win;
+      const master = await new sql.ConnectionPool(config('master')).connect();
+      try {
+        const r = await master.request().input('n', sql.NVarChar(128), DB_NAME).query('SELECT DB_ID(@n) AS id');
+        if (r.recordset[0].id === null) { await master.request().batch(`CREATE DATABASE [${DB_NAME}]`); console.log(`Created database ${DB_NAME}`); }
+      } finally { await master.close(); }
+      pool = await new sql.ConnectionPool(config(DB_NAME)).connect();
+      return;
+    } catch (err) {
+      last = err;
+      if (order.length > 1 && win === order[0]) console.log(`${win ? 'Windows' : 'SQL'} login did not work (${err.message}); trying the ${win ? 'SQL' : 'Windows'} login.`);
+    }
+  }
+  throw last;
 }
 
 // Runs db/migrations/*.sql once each, in name order. Add 002_something.sql to change the schema.

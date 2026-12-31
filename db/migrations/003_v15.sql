@@ -1,3 +1,9 @@
+-- Clean up leftovers of an interrupted earlier run, then create (drop and create if the object exists).
+IF OBJECT_ID(N'sprintSuites', N'U') IS NOT NULL DROP TABLE sprintSuites;
+IF OBJECT_ID(N'testSuiteCases', N'U') IS NOT NULL DROP TABLE testSuiteCases;
+IF OBJECT_ID(N'testSuites', N'U') IS NOT NULL DROP TABLE testSuites;
+IF OBJECT_ID(N'testTypes', N'U') IS NOT NULL DROP TABLE testTypes;
+GO
 -- v1.5: test types, test suites, run assignee, explicit completion, personal theme, statistics/time permissions.
 CREATE TABLE testTypes (
   id int IDENTITY(1,1) PRIMARY KEY,

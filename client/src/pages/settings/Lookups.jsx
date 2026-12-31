@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, run } from '../../api.js';
 import { confirmDialog } from '../../dialogs.js';
-import { PageTitle, Panel, Switch } from '../../components/ui.jsx';
-import { t } from '../../i18n/index.js';
+import { BinButton, PageTitle, Panel, Switch } from '../../components/ui.jsx';
+import { t, tStatus } from '../../i18n/index.js';
 
 function List({ kind, title }) {
   const [rows, setRows] = useState([]);
@@ -28,12 +28,35 @@ function List({ kind, title }) {
   );
 }
 
+function Statuses() {
+  const [rows, setRows] = useState([]);
+  const [name, setName] = useState('');
+  const load = run(async () => setRows(await api('/admin/review-statuses')));
+  useEffect(() => { load(); }, []);
+  const add = run(async () => { await api('/admin/review-statuses', 'POST', { name }); setName(''); await load(); });
+  const del = run(async (r) => { if (await confirmDialog(t('lk.confirm', { name: r.name }))) { await api(`/admin/review-statuses/${encodeURIComponent(r.name)}`, 'DELETE'); await load(); } });
+  const fixed = (n) => n === 'Draft' || n === 'Obsolete';
+  return (
+    <Panel title={t('st.title')} subtitle={t('st.sub')} className="space-y-2">
+      {rows.map((r) => (
+        <div key={r.name} className="flex items-center gap-2 text-sm">
+          <span className="h-3 w-3 rounded-full" style={{ background: r.color }} aria-hidden="true" /><span className="flex-1">{tStatus(r.name)}</span>
+          {!fixed(r.name) && <BinButton label={t('tree.delete')} onClick={() => del(r)} />}
+        </div>))}
+      <form className="flex gap-2 pt-2" onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <input className="input" aria-label={t('st.new')} placeholder={t('st.new')} maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn-primary" disabled={!name.trim()}>{t('lk.add')}</button>
+      </form>
+    </Panel>
+  );
+}
+
 export default function Lookups() {
   return (
     <>
       <PageTitle icon="server" title={t('set.section.lookups')} subtitle={t('lk.sub')} />
       <div className="grid gap-4 xl:grid-cols-4">
-        <List kind="environments" title={t('where.environment')} /><List kind="os" title={t('where.os')} /><List kind="devices" title={t('where.device')} /><List kind="types" title={t('tc.type')} />
+        <List kind="environments" title={t('where.environment')} /><List kind="os" title={t('where.os')} /><List kind="devices" title={t('where.device')} /><List kind="types" title={t('tc.type')} /><Statuses />
       </div>
     </>
   );

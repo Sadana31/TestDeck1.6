@@ -4,7 +4,6 @@ import { useConfig } from '../config.jsx';
 import { t, tStatus } from '../i18n/index.js';
 import { Attachments, PendingFiles } from './Attachments.jsx';
 import { useLookups } from '../lookups.js';
-import { useStructure } from '../structure.jsx';
 import ModuleSelect from './ModuleSelect.jsx';
 import StepsEditor from './StepsEditor.jsx';
 
@@ -23,9 +22,7 @@ export async function saveCase(tc) {
 export default function TestCaseForm({ initial, onSaved, onClose }) {
   const { review } = useConfig();
   const { types } = useLookups();
-  const st = useStructure();
   const readOnly = !can('tc.write');
-  const shortOf = (appId) => st.applications.find((a) => a.id === appId)?.short_code || '';
   const [tc, setTc] = useState(initial);
   const [att, setAtt] = useState([]);
   const [message, setMessage] = useState('');
@@ -47,14 +44,14 @@ export default function TestCaseForm({ initial, onSaved, onClose }) {
 
   return (
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(false); }}>
-      {message && <p className="rounded bg-green-50 px-3 py-2 text-sm text-green-800">{message}</p>}
+      {message && <p role="status" className="rounded bg-green-50 px-3 py-2 text-sm text-green-800">{message}</p>}
       <fieldset disabled={readOnly} className="space-y-3" title={readOnly ? t('hint.noEdit') : undefined}>
         <label className="block text-sm font-medium">{t('tc.description')} *
           <textarea className="input mt-1 font-normal" rows="4" required autoFocus value={tc.description} onChange={set('description')} placeholder={t('form.descPlaceholder')} />
         </label>
         <div className="grid gap-3 sm:grid-cols-[1fr_9rem_9rem]">
           <div><div className="mb-1 text-sm font-medium">{t('form.location')} *</div>
-            <ModuleSelect value={tc} onChange={(v) => setTc({ ...tc, ...v, ...(tc._pt || tc.id ? {} : { prefix: shortOf(v.application_id) }) })} readOnly={readOnly} /></div>
+            <ModuleSelect value={tc} onChange={(v) => setTc({ ...tc, ...v })} readOnly={readOnly} /></div>
           <label className="block text-sm font-medium">{t('tc.type')}
             <select className="input mt-1 font-normal" value={tc.type_id || ''} onChange={(e) => setTc({ ...tc, type_id: e.target.value ? Number(e.target.value) : null })}>
               <option value="">{t('tc.noType')}</option>{types.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
@@ -64,14 +61,9 @@ export default function TestCaseForm({ initial, onSaved, onClose }) {
           </label>
         </div>
         <input type="text" required className="sr-only" tabIndex={-1} aria-hidden value={tc.application_id || ''} onChange={() => {}} />
-        {!tc.id && !readOnly && (
-          <label className="block text-sm font-medium">{t('form.prefix')}
-            <input className="input mt-1 !w-40 font-mono font-normal uppercase" maxLength={10} value={tc.prefix || ''} placeholder={t('form.prefixAuto')}
-              onChange={(e) => setTc({ ...tc, prefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''), _pt: true })} />
-            <span className="hint ml-2 font-normal">{t('form.prefixHint', { example: `${tc.prefix || shortOf(tc.application_id) || 'APP'}-0001` })}</span></label>)}
         <div>
           <div className="mb-1 text-sm font-medium">{t('form.steps')}</div>
-                    <StepsEditor testCaseId={tc.id} steps={tc.steps} onChange={(steps) => setTc({ ...tc, steps })} attachments={att} reloadAttachments={loadAtt} readOnly={readOnly} />
+          <StepsEditor testCaseId={tc.id} steps={tc.steps} onChange={(steps) => setTc({ ...tc, steps })} attachments={att} reloadAttachments={loadAtt} readOnly={readOnly} />
         </div>
         <label className="block text-sm font-medium">{t('form.overallExpected')}
           <textarea className="input mt-1 font-normal" rows="3" value={tc.expected_result} onChange={set('expected_result')} />

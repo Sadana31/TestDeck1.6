@@ -13,6 +13,8 @@ export async function ensureAdmin({ reset = false } = {}) {
   } else if (reset || !u.password_hash) {
     await query("UPDATE users SET role_name=N'admin', auth_type='local', active=1, password_hash=@p1, must_change=1 WHERE userid=N'admin'", [hash], 'system');
     await query("DELETE FROM sessions WHERE userid=N'admin'", [], 'system');
+    await query("IF NOT EXISTS (SELECT 1 FROM userRoles WHERE userid=N'admin' AND role_name=N'admin') INSERT INTO userRoles (userid, role_name) VALUES (N'admin', N'admin')", [], 'system');
+    await query("UPDATE users SET access_mode='all' WHERE userid=N'admin'", [], 'system');
     console.log('The admin password was reset (you will be asked to change it at the next login).');
   }
 }
