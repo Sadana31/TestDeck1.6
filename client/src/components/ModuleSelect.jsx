@@ -32,19 +32,21 @@ export default function ModuleSelect({ value, onChange, className = '', readOnly
   });
 
   return (
-    <div className={`flex flex-wrap gap-2 ${className}`}>
-      <select className="input !w-auto min-w-36 flex-1" aria-label={t('tc.application')} value={value.application_id || ''} onChange={pickApp} disabled={readOnly} title={readOnly ? t('hint.noEdit') : undefined}>
+    <div className={`flex flex-wrap items-start gap-3 ${className}`}>
+      <label className="block min-w-40 flex-1 text-sm font-medium">{t('ms.appLabel')} {!readOnly && '*'}
+      <select className="input mt-1 font-normal" required={!readOnly} value={value.application_id || ''} onChange={pickApp} disabled={readOnly} title={readOnly ? t('hint.noEdit') : undefined}>
         <option value="">{t('ms.application')}</option>
         {apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         {canAdd && <option value="__add">{t('ms.addApp')}</option>}
-      </select>
-      <select className="input !w-auto min-w-36 flex-1" aria-label={t('tc.module')} value={value.module_id || ''} onChange={pickModule} disabled={readOnly || !value.application_id}
+      </select></label>
+      <label className="block min-w-40 flex-1 text-sm font-medium">{t('ms.moduleLabel')}
+      <select className="input mt-1 font-normal" value={value.module_id || ''} onChange={pickModule} disabled={readOnly || !value.application_id}
         title={readOnly ? t('hint.noEdit') : !value.application_id ? t('hint.pickApp') : undefined}>
         <option value="">{t('ms.noModule')}</option>
         {flat.map((m) => <option key={m.id} value={m.id}>{st.pathOf(m.id).join(' › ')}</option>)}
         {canAdd && <option value="__add">{t('ms.addModule')}</option>}
         {canAdd && <option value="__sub" disabled={!value.module_id} title={!value.module_id ? t('hint.pickModuleFirst') : undefined}>{t('ms.addSub')}</option>}
-      </select>
+      </select></label>
       {addApp && <EntityModal kind="app" projectId={st.projectId} projects={st.projects.filter((p) => p.id === st.projectId)} onClose={() => setAddApp(false)} onSaved={async (a) => { await st.reload(); onChange({ application_id: a.id, module_id: null }); }} />}
     </div>
   );

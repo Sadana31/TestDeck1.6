@@ -20,7 +20,7 @@ export function runRoutes(router, { CYCLES, GROUP, insertId, newCycle, q }) {
     FROM users u WHERE u.active=1 AND EXISTS (SELECT 1 FROM userRoles ur JOIN rolePermissions rp ON rp.role_name=ur.role_name AND rp.permission_code='execute' WHERE ur.userid=u.userid) ORDER BY name`)).rows)));
 
   // ---- test suites
-  router.get('/suites', wrap(async (req, res) => res.json((await q(req, `SELECT s.id, s.name, s.description, s.created_by, s.created_at,
+  router.get('/suites', wrap(async (req, res) => res.json((await q(req, `SELECT s.id, s.name, s.description, s.requirement_id, s.created_by, s.created_at,
     (SELECT COUNT(*) FROM testSuiteCases x WHERE x.suite_id=s.id) AS case_count FROM testSuites s ORDER BY s.name`)).rows)));
   router.get('/suites/:id', wrap(async (req, res) => {
     const s = (await q(req, 'SELECT id, name, description FROM testSuites WHERE id=@p1', [req.params.id])).rows[0];
@@ -31,13 +31,16 @@ export function runRoutes(router, { CYCLES, GROUP, insertId, newCycle, q }) {
     res.json({ ...s, cases });
   }));
   const saveSuite = async (c, id, b) => {
-    const name = String(b.name || '').trim(), desc = String(b.description || '').slice(0, 1000);
+    const name = String(b.name || '').trim(), desc = String(b.description || '').slice(0, 1000), req = String(b.requirement_id || '').trim().slice(0, 100) || null;
     const ids = [...new Set((b.testCaseIds || []).map(Number))].filter(Boolean);
     if (!name || !ids.length) throw fail(400, M.suiteNeeds);
+    const notReviewed = (await c.query(`SELECT COUNT(*) AS n FROM testCases WHERE status<>N'Reviewed' AND id IN (SELECT CAST(value AS int) FROM OPENJSON(@p1))
+      AND id NOT IN (SELECT test_case_id FROM testSuiteCases WHERE suite_id=@p2)`, [JSON.stringify(ids), id || 0])).rows[0].n; // cases already in the suite may keep any status
+    if (notReviewed) throw fail(400, M.suiteReviewed);
     if (id) {
-      if (!(await c.query('UPDATE testSuites SET name=@p1, description=@p2 WHERE id=@p3', [name, desc, id])).rowCount) throw fail(404, M.notFound);
+      if (!(await c.query('UPDATE testSuites SET name=@p1, description=@p2, requirement_id=@p4 WHERE id=@p3', [name, desc, id, req])).rowCount) throw fail(404, M.notFound);
       await c.query('DELETE FROM testSuiteCases WHERE suite_id=@p1', [id]);
-    } else id = await insertId(c, 'INSERT INTO testSuites (name, description) VALUES (@p1,@p2)', [name, desc]);
+    } else id = await insertId(c, 'INSERT INTO testSuites (name, description, requirement_id) VALUES (@p1,@p2,@p3)', [name, desc, req]);
     await c.query('INSERT INTO testSuiteCases (suite_id, test_case_id) SELECT @p1, id FROM testCases WHERE id IN (SELECT CAST(value AS int) FROM OPENJSON(@p2))', [id, JSON.stringify(ids)]);
     return { id, name };
   };
@@ -197,6 +200,28 @@ export function runRoutes(router, { CYCLES, GROUP, insertId, newCycle, q }) {
     });
     if (status !== before && DONE.includes(status)) notifyResult(Number(req.params.id)); // e-mail, see mailer.js
     res.json(out);
+  }));
+
+  // Bulk status (for example Pass or Fail) for the ticked test cases of a cycle. Results that are locked, or belong to someone else, are skipped.
+  router.post('/results/bulk-status', need('execute'), wrap(async (req, res) => {
+    const ids = [...new Set((req.body?.ids || []).map(Number).filter(Number.isInteger))].slice(0, 1000);
+    const status = String(req.body?.status || '');
+    if (!ids.length) throw fail(400, M.resultsNeeded);
+    if (!(await q(req, 'SELECT 1 AS x FROM runStatuses WHERE name=@p1', [status])).rows.length) throw fail(400, M.statusInvalid);
+    const done = []; const skipped = [];
+    for (const id of ids) {
+      const ok = await tx(req.user, async (c) => {
+        const cur = (await c.query(`SELECT r.status, r.assignee, c.completed_at AS cycle_done, s.completed_at AS run_done FROM results r JOIN cycles c ON c.id=r.cycle_id
+          JOIN sprints s ON s.id=c.sprint_id WHERE r.id=@p1`, [id])).rows[0];
+        if (!cur || cur.run_done || cur.cycle_done || (cur.assignee && cur.assignee !== req.user && !can(req, 'settings'))) return false;
+        await c.query(`UPDATE results SET status=@p1, executed_by=@p3,
+          started_at = CASE WHEN @p1=N'Not Run' THEN NULL WHEN started_at IS NULL THEN SYSUTCDATETIME() ELSE started_at END,
+          finished_at = CASE WHEN @p1 IN (N'Not Run', N'Running') THEN NULL WHEN status=@p1 THEN finished_at ELSE SYSUTCDATETIME() END WHERE id=@p2`, [status, id, req.user]);
+        return cur.status !== status;
+      });
+      (ok === false ? skipped : done).push(id);
+    }
+    res.json({ updated: done.length, skipped: skipped.length });
   }));
 
   // ---- statistics and report (stats.view; time figures also need time.view)

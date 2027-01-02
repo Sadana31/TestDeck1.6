@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import Icon from '../components/Icon.jsx';
 import { api, can, download, getSession, run } from '../api.js';
 import { confirmDialog, notify } from '../dialogs.js';
 import { useLookups } from '../lookups.js';
@@ -37,6 +38,12 @@ export default function TestCases() {
   const [rowSteps, setRowSteps] = useState(false);
   const [drag, setDrag] = useState(null);
   const more = useRef(null);
+  useEffect(() => { // the More pop-up closes when you click anywhere outside it, or press Esc
+    const away = (e) => { if (more.current?.open && !more.current.contains(e.target)) more.current.open = false; };
+    const esc = (e) => { if (e.key === 'Escape' && more.current?.open) more.current.open = false; };
+    document.addEventListener('mousedown', away); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
+  }, []);
   const file = useRef();
   const [cols, setCols] = useState(() => {
     try { const c = JSON.parse(localStorage.getItem(KEY)); if (c) return { order: [...c.order.filter((k) => ORDER.includes(k)), ...ORDER.filter((k) => !c.order.includes(k))], hidden: c.hidden }; } catch { /* default */ }
@@ -99,6 +106,12 @@ export default function TestCases() {
     await api(`/test-cases/${c.id}`, 'DELETE');
     await load();
   });
+  const [bulkStatus, setBulkStatus] = useState('');
+  const applyStatus = run(async () => {
+    const r = await api('/test-cases/bulk-status', 'POST', { ids: [...picked], status: bulkStatus });
+    notify(t('bulk.statusDone', { n: r.updated, status: tStatus(bulkStatus) }), 'success');
+    setBulkStatus(''); await load();
+  });
   const bulkDelete = run(async () => {
     if (!(await confirmDialog(t('bulk.confirm', { n: picked.size })))) return;
     const r = await api('/test-cases/bulk-delete', 'POST', { ids: [...picked] });
@@ -118,7 +131,7 @@ export default function TestCases() {
 
   return (
     <div className="flex gap-4">
-      <SideTree sel={sel} onSelect={setSel} countFor={countFor} />
+      <SideTree sel={sel} onSelect={setSel} countFor={countFor} onAddCase={(application_id, module_id) => setEditing(emptyCase({ application_id, module_id, _lock: true }))} />
       <div className="min-w-0 flex-1">
         <PageTitle title={<>{t('tc.heading')} <span className="ml-1 text-base font-normal text-slate-400">{data.total}</span></>}>
           <button className="btn" onClick={run(() => download('/export.xlsx', 'test-cases.xlsx'))}>{t('tc.export')}</button>
@@ -135,7 +148,7 @@ export default function TestCases() {
               {cols.order.map((k) => (
                 <label key={k} className="flex items-center gap-2 py-0.5 text-sm">
                   <input type="checkbox" checked={!cols.hidden.includes(k)} onChange={() => saveCols({ ...cols, hidden: cols.hidden.includes(k) ? cols.hidden.filter((h) => h !== k) : [...cols.hidden, k] })} />
-                  {t(COLS[k][0])}{k === 'submodule' && <span className="text-xs text-slate-400">{t('tc.subHint')}</span>}
+                  {k === 'atta' ? <span title={t('col.attaTitle')}><Icon name="paperclip" size={15} className="inline" /><span className="sr-only">{t('col.attaTitle')}</span></span> : t(COLS[k][0])}{k === 'submodule' && <span className="text-xs text-slate-400">{t('tc.subHint')}</span>}
                 </label>
               ))}
               <p className="mt-1 text-xs text-slate-400">{t('tc.dragHint')}</p>
@@ -158,6 +171,10 @@ export default function TestCases() {
             <span className="mr-auto font-medium">{t('pick.selected', { n: picked.size })}</span>
             {can('tc.write') && <button className="btn" onClick={() => setDlg('suite')}>{t('tc.createSuite')}</button>}
             {can('sprint.write') && <button className="btn-primary" onClick={() => setDlg('run')}>{t('tc.createRun')}</button>}
+            {(can('tc.write') || can('tc.review')) && <span className="flex items-center gap-1">
+              <select className="input !w-36" aria-label={t('bulk.status')} value={bulkStatus} onChange={(e) => setBulkStatus(e.target.value)}>
+                <option value="">{t('bulk.status')}</option>{review.map((x) => <option key={x.name} value={x.name} disabled={x.name === 'Reviewed' && !can('tc.review')} title={x.name === 'Reviewed' && !can('tc.review') ? t('hint.needReviewer') : undefined}>{tStatus(x.name)}</option>)}</select>
+              <button className="btn" disabled={!bulkStatus} title={!bulkStatus ? t('bulk.pickStatus') : undefined} onClick={applyStatus}>{t('bulk.apply')}</button></span>}
             {(getSession()?.roles || []).includes('admin') && can('tc.delete') && <button className="btn text-red-700" onClick={bulkDelete}>{t('bulk.delete', { n: picked.size })}</button>}
             <button className="btn" onClick={() => setPicked(new Set())}>{t('pick.clear')}</button>
           </div>)}
@@ -168,8 +185,8 @@ export default function TestCases() {
               <tr>
                 <th className="th w-9"><input type="checkbox" aria-label={t('pick.page')} checked={allHere} onChange={() => setPicked((s) => { const n = new Set(s); rows.forEach((r) => (allHere ? n.delete(r.id) : n.add(r.id))); return n; })} /></th>
                 {shown.map((k) => (
-                  <th key={k} className="th cursor-grab select-none" draggable title={t('tc.dragTitle')}
-                    onDragStart={() => setDrag(k)} onDragOver={(e) => e.preventDefault()} onDrop={() => { move(drag, k); setDrag(null); }}>{t(COLS[k][0])}</th>
+                  <th key={k} className="th cursor-grab select-none" draggable
+                    title={k === 'atta' ? t('col.attaTitle') : t('tc.dragTitle')} onDragStart={() => setDrag(k)} onDragOver={(e) => e.preventDefault()} onDrop={() => { move(drag, k); setDrag(null); }}>{k === 'atta' ? <span title={t('col.attaTitle')}><Icon name="paperclip" size={15} className="inline" /><span className="sr-only">{t('col.attaTitle')}</span></span> : t(COLS[k][0])}</th>
                 ))}
                 <th className="th"></th>
               </tr>

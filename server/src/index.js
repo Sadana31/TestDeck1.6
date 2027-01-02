@@ -1,4 +1,5 @@
 import './env.js';
+import { log, setLogLimits } from './logger.js';
 import express from 'express';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +18,12 @@ try {
   await migrate();
   await ensureAudit();
   await ensureAdmin();
+  const st = (await import('./settings.js')).allSettings;
+  const s = await st();
+  setLogLimits({ maxMb: s.log_max_mb, keep: s.log_keep });
+  log.info(`Starting TestDeck, database ${describeConnection()}`);
 } catch (e) {
+  log.error('Cannot start', e);
   const why = e.code === 'ELOGIN' ? (process.env.MSSQL_AUTH === 'windows' ? 'SQL Server did not accept your Windows account (add it as a login, see README)' : 'wrong user name or password') : e.code === 'ESOCKET' || e.code === 'ETIMEOUT' ? 'SQL Server is not reachable on that host and port (is TCP/IP enabled?)' : e.message;
   console.error(`\nCannot start: ${why}`);
   console.error(`Tried ${describeConnection()}. Check server/.env (copy .env.example to .env).\n`);

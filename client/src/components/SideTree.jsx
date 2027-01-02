@@ -7,7 +7,7 @@ import EntityModal from './EntityModal.jsx';
 import Icon from './Icon.jsx';
 
 // Permanent, collapsible tree: All > application > module > sub module (to any depth).
-export default function SideTree({ sel, onSelect, countFor }) {
+export default function SideTree({ sel, onSelect, countFor, onAddCase }) {
   const st = useStructure();
   const [closed, setClosed] = useState(new Set());
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem('testdeck.tree') === 'hidden'; } catch { return false; } });
@@ -51,8 +51,9 @@ export default function SideTree({ sel, onSelect, countFor }) {
           <button className="w-4 text-slate-500" aria-label={t('tree.toggle')} onClick={() => flip(key)}>{hasKids ? (closed.has(key) ? '▸' : '▾') : ''}</button>
           <button className="min-w-0 flex-1 truncate text-left" onClick={() => onSelect({ kind, id: node.id })}>{node.name}{node.code || node.short_code ? <span className="ml-1.5 font-mono text-[10px] font-normal opacity-60">{node.code || node.short_code}</span> : null}</button>
           <span className="rounded-full bg-white/70 px-1.5 text-xs font-normal text-slate-500">{countFor({ kind, id: node.id })}</span>
-          <span className="hidden gap-1 text-xs font-normal group-hover:flex">
+          <span className="hidden gap-1 text-xs font-normal group-focus-within:flex group-hover:flex">
             {can('struct.write') && kind === 'project' && <button title={t('tree.addApp')} aria-label={t('tree.addApp')} onClick={() => setModal({ kind: 'app', projectId: node.id })}><Icon name="folder" size={14} /></button>}
+            {can('tc.write') && kind !== 'project' && <button title={t('tree.addCase')} aria-label={t('tree.addCase')} onClick={() => onAddCase(kind === 'app' ? node.id : appId, kind === 'app' ? null : node.id)}><Icon name="filePlus" size={14} /></button>}
             {can('struct.write') && kind !== 'project' && <button title={t('tree.addSub')} aria-label={t('tree.addSub')} onClick={() => addSub(appId, kind === 'mod' ? node.id : null)}>＋</button>}
             {can('struct.write') && <button title={t('tree.edit')} aria-label={t('tree.edit')} onClick={() => edit(kind, node)}><Icon name="edit" size={14} /></button>}
             {can('struct.delete') && <button title={t('tree.delete')} aria-label={t('tree.delete')} className={level === 'project' ? 'text-red-300' : 'text-red-600'} onClick={() => remove(kind, node)}><Icon name="trash" size={14} /></button>}

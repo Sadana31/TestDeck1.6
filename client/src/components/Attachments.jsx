@@ -1,38 +1,42 @@
-import { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { api, run, upload } from '../api.js';
 import { confirmDialog } from '../dialogs.js';
 import { t } from '../i18n/index.js';
 import { BinButton } from './ui.jsx';
 
-const Zone = ({ onFiles, disabled, children, compact }) => compact ? (
-  // Compact: one "Attach file" button with the files beside it. Pasting a screenshot works while this area has the focus.
-  <div className="flex flex-wrap items-center gap-1" tabIndex={0} title={disabled ? t('hint.noEdit') : t('att.pasteHint')}
-    onPaste={(e) => !disabled && e.clipboardData.files.length && onFiles([...e.clipboardData.files])}>
-    {!disabled && <label className="btn cursor-pointer !px-2 !py-0.5 text-xs focus-within:ring-2 focus-within:ring-brand-600">{t('steps.attach')}
-      <input type="file" multiple className="sr-only" onChange={(e) => { onFiles([...e.target.files]); e.target.value = ''; }} /></label>}
-    {children}
-  </div>
-) : (
-  <div className="rounded-md border border-dashed border-slate-300 p-2" tabIndex={0} title={disabled ? t('hint.noEdit') : undefined}
-    onPaste={(e) => !disabled && e.clipboardData.files.length && onFiles([...e.clipboardData.files])}>
-    {!disabled && <input type="file" multiple className="text-xs" onChange={(e) => { onFiles([...e.target.files]); e.target.value = ''; }} />}
-    {!disabled && <span className="ml-2 text-xs text-slate-400">{t('att.pasteHint')}</span>}
-    <div className="mt-2 flex flex-wrap gap-2">{children}</div>
-  </div>
-);
-const Thumb = ({ src, name, onRemove, href, compact }) => compact ? (
-  <span className="inline-flex max-w-56 items-center gap-1 rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-xs">
-    <a href={href || src} target="_blank" rel="noreferrer" className="truncate text-brand-600">{name}</a>
-    {onRemove && <BinButton label={t('common.remove')} onClick={onRemove} />}
-  </span>
-) : (
-  <div className="w-28 text-xs">
-    <a href={href || src} target="_blank" rel="noreferrer" className="block break-all text-brand-600">
-      {src && <img src={src} alt="" className="mb-1 h-16 w-28 rounded border object-cover" />}{name}
-    </a>
-    {onRemove && <BinButton label={t('common.remove')} onClick={onRemove} />}
-  </div>
-);
+// Three ways to add a file: select it, drag and drop it here, or paste it (click the box, then Ctrl+V).
+const Zone = ({ onFiles, disabled, children, compact }) => {
+  const [over, setOver] = useState(false);
+  const take = (list) => list.length && onFiles([...list]);
+  return (
+    <div tabIndex={disabled ? -1 : 0} title={disabled ? t('hint.noEdit') : undefined} className={`rounded-md border border-dashed p-1.5 outline-none focus:ring-2 focus:ring-brand-600/40 ${over ? 'border-brand-600 bg-brand-50' : 'border-slate-300'}`}
+      onPaste={(e) => !disabled && take(e.clipboardData.files)}
+      onDragOver={(e) => { if (!disabled) { e.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); if (!disabled) take(e.dataTransfer.files); }}>
+      {!disabled && (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className={`btn cursor-pointer text-xs focus-within:ring-2 focus-within:ring-brand-600 ${compact ? '!px-2 !py-0.5' : ''}`}>{t('att.select')}
+            <input type="file" multiple className="sr-only" onChange={(e) => { take(e.target.files); e.target.value = ''; }} /></label>
+          <span className="text-xs text-slate-500">{t('att.dragPaste')}</span>
+        </div>)}
+      {React.Children.count(children) > 0 && <div className={`flex flex-wrap gap-1.5 ${disabled ? '' : 'mt-1.5'}`}>{children}</div>}
+    </div>
+  );
+};
+// Names are shown as the first 5 characters and an ellipsis; the full name is in the tooltip.
+const short = (n) => (n.length > 5 ? `${n.slice(0, 5)}…` : n);
+const Thumb = ({ src, name, onRemove, href, compact }) => {
+  const image = !!src;
+  const link = <a href={href || src} {...(image ? { target: '_blank', rel: 'noreferrer' } : { download: name })} title={name} aria-label={name} className="text-brand-600 hover:underline">{short(name)}</a>;
+  return compact ? (
+    <span className="inline-flex items-center gap-1 rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-xs">{link}{onRemove && <BinButton label={t('common.remove')} onClick={onRemove} />}</span>
+  ) : (
+    <div className="w-20 text-xs">
+      {image && <a href={src} target="_blank" rel="noreferrer"><img src={src} alt={name} className="mb-1 h-14 w-20 rounded border object-cover" /></a>}
+      <div className="flex items-center gap-1">{link}{onRemove && <BinButton label={t('common.remove')} onClick={onRemove} />}</div>
+    </div>
+  );
+};
 
 // Saved files. items come from the parent so one request serves a whole form.
 export function Attachments({ owner, id, items, reload, readOnly, compact }) {

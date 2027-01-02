@@ -29,6 +29,22 @@ export function fileDownload(router) {
   }));
 }
 
+const pad = (n) => String(n).padStart(2, '0');
+const MIME_EXT = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'application/pdf': '.pdf', 'text/plain': '.txt' };
+// Stored display name: <project code>-<application short form>-<ddmmyyyyhhmmss>[-n].<ext>
+async function niceName(c, column, owner, original, mime) {
+  const tcSql = { test_case_id: '@p1', test_step_id: '(SELECT test_case_id FROM testSteps WHERE id=@p1)',
+    result_id: '(SELECT test_case_id FROM results WHERE id=@p1)',
+    result_step_id: '(SELECT s.test_case_id FROM resultSteps rs JOIN testSteps s ON s.id=rs.test_step_id WHERE rs.id=@p1)' }[column];
+  const r = (await c.query(`SELECT p.code AS pc, a.short_code AS ac FROM testCases t JOIN applications a ON a.id=t.application_id JOIN projects p ON p.id=a.project_id WHERE t.id=${tcSql}`, [owner])).rows[0];
+  if (!r) return original;
+  const d = new Date();
+  const base = `${r.pc}-${r.ac}-${pad(d.getDate())}${pad(d.getMonth() + 1)}${d.getFullYear()}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  const ext = (path.extname(original || '') || MIME_EXT[mime] || '').slice(0, 10);
+  const taken = (await c.query('SELECT COUNT(*) AS n FROM attachments WHERE file_name LIKE @p1', [`${base}%`])).rows[0].n;
+  return `${base}${taken ? `-${taken + 1}` : ''}${ext}`;
+}
+
 export function fileUpload(router) {
   router.post('/:owner/:id/attachments', (req, res, next) => {
     const o = OWNERS[req.params.owner];
@@ -49,9 +65,10 @@ export function fileUpload(router) {
               INSERT INTO resultSteps (result_id, test_step_id) VALUES (@p1,@p2);
             SELECT id FROM resultSteps WHERE result_id=@p1 AND test_step_id=@p2;`, [r, s])).rows[0].id;
         }
+        const mime = String(req.query.type || 'application/octet-stream').slice(0, 100);
+        const shown = await niceName(c, column, owner, String(req.query.name || 'file').slice(0, 200), mime);
         return (await c.query(`INSERT INTO attachments (${column}, file_name, stored_name, mime_type, size_bytes)
-          VALUES (@p1,@p2,@p3,@p4,@p5); SELECT CAST(SCOPE_IDENTITY() AS int) AS id;`, [owner, String(req.query.name || 'file').slice(0, 200), stored,
-          String(req.query.type || 'application/octet-stream').slice(0, 100), req.body.length])).rows[0].id;
+          VALUES (@p1,@p2,@p3,@p4,@p5); SELECT CAST(SCOPE_IDENTITY() AS int) AS id;`, [owner, shown, stored, mime, req.body.length])).rows[0].id;
       });
       res.status(201).json({ id });
     } catch (e) { await unlink(path.join(UPLOAD_DIR, stored)).catch(() => {}); throw e; }

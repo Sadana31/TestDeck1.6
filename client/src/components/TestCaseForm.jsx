@@ -4,6 +4,7 @@ import { useConfig } from '../config.jsx';
 import { t, tStatus } from '../i18n/index.js';
 import { Attachments, PendingFiles } from './Attachments.jsx';
 import { useLookups } from '../lookups.js';
+import { useStructure } from '../structure.jsx';
 import ModuleSelect from './ModuleSelect.jsx';
 import StepsEditor from './StepsEditor.jsx';
 
@@ -13,7 +14,7 @@ export const emptyCase = (over = {}) => ({ description: '', application_id: null
 export async function saveCase(tc) {
   const keep = tc.steps.filter((s) => s.id || s.action.trim() || s.expected.trim() || s._files?.length);
   const saved = await api(tc.id ? `/test-cases/${tc.id}` : '/test-cases', tc.id ? 'PUT' : 'POST',
-    { ...tc, steps: keep.map(({ id, action, expected }) => ({ id, action, expected })) });
+    { ...tc, _lock: undefined, steps: keep.map(({ id, action, expected }) => ({ id, action, expected })) });
   for (const f of tc._files || []) await upload('test-cases', saved.id, f);
   for (const [i, s] of keep.entries()) for (const f of s._files || []) await upload('test-steps', saved.steps[i].id, f);
   return saved;
@@ -22,6 +23,7 @@ export async function saveCase(tc) {
 export default function TestCaseForm({ initial, onSaved, onClose }) {
   const { review } = useConfig();
   const { types } = useLookups();
+  const st = useStructure();
   const readOnly = !can('tc.write');
   const [tc, setTc] = useState(initial);
   const [att, setAtt] = useState([]);
@@ -37,7 +39,7 @@ export default function TestCaseForm({ initial, onSaved, onClose }) {
     try {
       const saved = await saveCase(tc);
       await onSaved();
-      if (again) { setTc(emptyCase({ application_id: tc.application_id, module_id: tc.module_id })); setMessage(t('form.savedNext', { code: saved.tc_code })); }
+      if (again) { setTc(emptyCase({ application_id: tc.application_id, module_id: tc.module_id, _lock: tc._lock })); setMessage(t('form.savedNext', { code: saved.tc_code })); }
       else onClose();
     } finally { setBusy(false); }
   });
@@ -50,17 +52,27 @@ export default function TestCaseForm({ initial, onSaved, onClose }) {
           <textarea className="input mt-1 font-normal" rows="4" required autoFocus value={tc.description} onChange={set('description')} placeholder={t('form.descPlaceholder')} />
         </label>
         <div className="grid gap-3 sm:grid-cols-[1fr_9rem_9rem]">
-          <div><div className="mb-1 text-sm font-medium">{t('form.location')} *</div>
-            <ModuleSelect value={tc} onChange={(v) => setTc({ ...tc, ...v })} readOnly={readOnly} /></div>
+          {tc._lock
+            ? <dl className="grid grid-cols-2 gap-3 text-sm">
+                <div><dt className="font-medium">{t('ms.appLabel')}</dt><dd className="mt-1 rounded-md border bg-slate-50 px-2.5 py-1.5">{st.byId[tc.application_id]?.name || st.applications.find((a) => a.id === tc.application_id)?.name}</dd></div>
+                <div><dt className="font-medium">{t('ms.moduleLabel')}</dt><dd className="mt-1 rounded-md border bg-slate-50 px-2.5 py-1.5">{tc.module_id ? st.pathOf(tc.module_id).join(' › ') : t('ms.noModule')}</dd></div>
+              </dl>
+            : <ModuleSelect value={tc} onChange={(v) => setTc({ ...tc, ...v })} readOnly={readOnly} />}
           <label className="block text-sm font-medium">{t('tc.type')}
             <select className="input mt-1 font-normal" value={tc.type_id || ''} onChange={(e) => setTc({ ...tc, type_id: e.target.value ? Number(e.target.value) : null })}>
               <option value="">{t('tc.noType')}</option>{types.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
           </label>
           <label className="block text-sm font-medium">{t('tc.status')}
-            <select className="input mt-1 font-normal" value={tc.status} onChange={set('status')}>{review.map((s) => <option key={s.name} value={s.name}>{tStatus(s.name)}</option>)}</select>
+            <select className="input mt-1 font-normal" value={tc.status} onChange={set('status')}>{review.map((s) => <option key={s.name} value={s.name} disabled={s.name === 'Reviewed' && tc.status !== 'Reviewed' && !can('tc.review')}>{tStatus(s.name)}{s.name === 'Reviewed' && tc.status !== 'Reviewed' && !can('tc.review') ? ' ✕' : ''}</option>)}</select>
           </label>
         </div>
         <input type="text" required className="sr-only" tabIndex={-1} aria-hidden value={tc.application_id || ''} onChange={() => {}} />
+        <label className="block text-sm font-medium">{t('form.story')}
+          <span className="flex items-center gap-2">
+            <input type="url" className="input mt-1 font-normal" placeholder="https://your-company.atlassian.net/browse/ABC-123" maxLength={500} value={tc.story_url || ''} onChange={set('story_url')} />
+            {tc.story_url && /^https?:\/\//i.test(tc.story_url) && <a className="btn mt-1 whitespace-nowrap" href={tc.story_url} target="_blank" rel="noreferrer">{t('form.openStory')}</a>}
+          </span>
+        </label>
         <div>
           <div className="mb-1 text-sm font-medium">{t('form.steps')}</div>
           <StepsEditor testCaseId={tc.id} steps={tc.steps} onChange={(steps) => setTc({ ...tc, steps })} attachments={att} reloadAttachments={loadAtt} readOnly={readOnly} />

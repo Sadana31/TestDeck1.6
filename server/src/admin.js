@@ -66,17 +66,24 @@ export function adminRoutes(router) {
     res.json({ ok: true });
   }));
 
-  // ---- test case statuses (the status list of a test case)
-  router.get('/admin/review-statuses', admin, wrap(async (req, res) => res.json((await q(req, 'SELECT name, color, sort FROM reviewStatuses ORDER BY sort')).rows)));
-  router.post('/admin/review-statuses', admin, wrap(async (req, res) => {
+  // ---- status lists: test case statuses (reviewStatuses) and test run result statuses (runStatuses)
+  // The statuses TestDeck itself relies on cannot be removed.
+  const STATUS_LISTS = { 'review-statuses': ['reviewStatuses', ['Draft', 'Reviewed', 'Obsolete']], 'run-statuses': ['runStatuses', ['Not Run', 'Running', 'Pass', 'Fail', 'Blocked']] };
+  router.get('/admin/:list(review-statuses|run-statuses)', admin, wrap(async (req, res) => {
+    const [table, fixed] = STATUS_LISTS[req.params.list];
+    res.json((await q(req, `SELECT name, color, sort FROM ${table} ORDER BY sort`)).rows.map((r) => ({ ...r, fixed: fixed.includes(r.name) })));
+  }));
+  router.post('/admin/:list(review-statuses|run-statuses)', admin, wrap(async (req, res) => {
+    const [table] = STATUS_LISTS[req.params.list];
     const name = text(req.body?.name, 40);
     if (!name) throw fail(400, M.lookupInvalid);
-    await tx(req.user, (c) => c.query("INSERT INTO reviewStatuses (name, sort, color) SELECT @p1, ISNULL(MAX(sort),0)+1, '#6b7785' FROM reviewStatuses WHERE NOT EXISTS (SELECT 1 FROM reviewStatuses WHERE name=@p1)", [name]));
+    await tx(req.user, (c) => c.query(`INSERT INTO ${table} (name, sort, color) SELECT @p1, ISNULL(MAX(sort),0)+1, '#6b7785' FROM ${table} WHERE NOT EXISTS (SELECT 1 FROM ${table} WHERE name=@p1)`, [name]));
     res.status(201).json({ ok: true });
   }));
-  router.delete('/admin/review-statuses/:name', admin, wrap(async (req, res) => {
-    if (['Draft', 'Obsolete'].includes(req.params.name)) throw fail(409, M.statusKeep);
-    await q(req, 'DELETE FROM reviewStatuses WHERE name=@p1', [req.params.name]); // 547 when test cases use it
+  router.delete('/admin/:list(review-statuses|run-statuses)/:name', admin, wrap(async (req, res) => {
+    const [table, fixed] = STATUS_LISTS[req.params.list];
+    if (fixed.includes(req.params.name)) throw fail(409, M.statusKeep);
+    await q(req, `DELETE FROM ${table} WHERE name=@p1`, [req.params.name]); // 547 (in use) becomes a friendly message
     res.json({ ok: true });
   }));
 

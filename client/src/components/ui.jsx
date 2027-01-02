@@ -33,7 +33,9 @@ export function Modal({ title, onClose, children, size = 'max-w-2xl', tall = fal
   const key = (e) => {
     if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
     if (e.key !== 'Tab') return;
-    const items = [...box.current.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]):not(.sr-only),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])')];
+    // Every control that Tab can reach (file pickers included), visible and enabled, in page order.
+    const items = [...box.current.querySelectorAll('a[href],button,input,textarea,select,[tabindex]')]
+      .filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && el.type !== 'hidden' && el.getClientRects().length > 0);
     if (!items.length) return;
     const [f, l] = [items[0], items[items.length - 1]];
     if (e.shiftKey && (document.activeElement === f || document.activeElement === box.current)) { e.preventDefault(); l.focus(); }

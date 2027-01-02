@@ -20,7 +20,7 @@ export const parseTheme = (s) => { try { const t = JSON.parse(s || '{}'); return
 export async function readConfig() {
   const s = await allSettings();
   return {
-    company_name: s.company_name, tc_prefix: s.tc_prefix, tc_digits: Number(s.tc_digits), snapshot_time: s.snapshot_time,
+    company_name: s.company_name, tc_prefix: s.tc_prefix, tc_digits: Number(s.tc_digits), snapshot_time: s.snapshot_time, log_keep: Number(s.log_keep) || 10, log_max_mb: Number(s.log_max_mb) || 5,
     theme: parseTheme(s.theme), ldap_enabled: s.ldap_enabled === '1',
     review: (await query('SELECT name, color FROM reviewStatuses ORDER BY sort')).rows,
     run: (await query('SELECT name, color FROM runStatuses ORDER BY sort')).rows,

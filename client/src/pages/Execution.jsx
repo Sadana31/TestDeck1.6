@@ -70,7 +70,7 @@ function Execute({ result, locked, blockReason: lockReason, people, onClose, onC
   const Files = ({ items }) => items.length ? (
     <div className="mt-1 flex flex-wrap gap-2">{items.map((f) => (
       <a key={f.id} href={`/api/attachments/${f.id}`} target="_blank" rel="noreferrer" className="w-28 text-xs text-brand-600">
-        {f.mime_type.startsWith('image/') && <img src={`/api/attachments/${f.id}`} alt="" className="mb-1 h-16 w-28 rounded border object-cover" />}{f.file_name}</a>))}</div>
+        {f.mime_type.startsWith('image/') && <img src={`/api/attachments/${f.id}`} alt={f.file_name} className="mb-1 h-16 w-28 rounded border object-cover" />}{f.file_name}</a>))}</div>
   ) : null;
 
   return (
@@ -182,6 +182,9 @@ export default function Execution() {
   const [creating, setCreating] = useState(false);
   const [people, setPeople] = useState([]);
   const [active, setActive] = useState(null);
+  const [picked, setPicked] = useState(new Set());
+  const [bulk, setBulk] = useState('');
+  const cfgRun = useConfig().run;
   const [showStats, setShowStats] = useState(false);
   const [idEdit, setIdEdit] = useState(null);
   const [q, setQ] = useState('');
@@ -194,7 +197,7 @@ export default function Execution() {
   });
   const loadResults = run(async () => setResults(cycleId ? await api(`/cycles/${cycleId}/results`) : []));
   useEffect(() => { loadCycles(); run(async () => setPeople(await api('/assignees')))(); }, []);
-  useEffect(() => { loadResults(); }, [cycleId]);
+  useEffect(() => { loadResults(); setPicked(new Set()); }, [cycleId]);
   const cycle = cycles.find((c) => c.id === cycleId);
   const sprint = runs.find((x) => x.id === cycle?.sprint_id);
   const runStatus = (c) => runs.find((x) => x.id === c.sprint_id)?.status;
@@ -298,11 +301,25 @@ export default function Execution() {
               {cycle.run_completed_at ? <> · {t('exec.runDone')}</> : null}
             </p>
             {showStats && can('stats.view') && <Modal title={t('stats.title', { name: cycle.sprint })} onClose={() => setShowStats(false)} size="max-w-5xl"><Stats sprintId={cycle.sprint_id} /></Modal>}
+            {can('execute') && !blockReason && (
+              <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-slate-500">{t('pick.selected', { n: picked.size })}</span>
+                <select className="input !w-40" aria-label={t('bulk.resultStatus')} value={bulk} onChange={(e) => setBulk(e.target.value)}>
+                  <option value="">{t('bulk.resultStatus')}</option>{cfgRun.map((x) => <option key={x.name} value={x.name}>{tStatus(x.name)}</option>)}</select>
+                <button className="btn" disabled={!bulk || !picked.size} title={!picked.size ? t('pick.none') : !bulk ? t('bulk.pickStatus') : undefined} onClick={run(async () => {
+                  const r = await api('/results/bulk-status', 'POST', { ids: [...picked], status: bulk });
+                  notify(t('bulk.resultDone', { n: r.updated, status: tStatus(bulk) }) + (r.skipped ? ' ' + t('bulk.resultSkipped', { n: r.skipped }) : ''), r.skipped ? 'error' : 'success');
+                  setPicked(new Set()); setBulk(''); await Promise.all([loadResults(), loadCycles()]);
+                })}>{t('bulk.applyResult')}</button>
+                {picked.size > 0 && <button className="btn" onClick={() => setPicked(new Set())}>{t('pick.clear')}</button>}
+              </div>)}
             <table className="w-full">
-              <thead className="border-b"><tr>{['col.id', 'tc.description', 'where.title', 'sprint.result', 'run.assignee', 'sprint.tester', ...(showTime ? ['exec.time'] : []), ''].map((h) => <th key={h} className="th">{h && t(h)}</th>)}</tr></thead>
+              <thead className="border-b"><tr>{can('execute') && !blockReason && <th className="th w-9"><input type="checkbox" aria-label={t('pick.page')} checked={right.rows.length > 0 && right.rows.every((r) => picked.has(r.id))}
+                onChange={() => { const n = new Set(picked); const all = right.rows.every((r) => n.has(r.id)); right.rows.forEach((r) => (all ? n.delete(r.id) : n.add(r.id))); setPicked(n); }} /></th>}{['col.id', 'tc.description', 'where.title', 'sprint.result', 'run.assignee', 'sprint.tester', ...(showTime ? ['exec.time'] : []), ''].map((h) => <th key={h} className="th">{h && t(h)}</th>)}</tr></thead>
               <tbody className="divide-y">
                 {right.rows.map((r) => (
                   <tr key={r.id}>
+                    {can('execute') && !blockReason && <td className="td"><input type="checkbox" aria-label={r.tc_code} checked={picked.has(r.id)} onChange={() => { const n = new Set(picked); n.has(r.id) ? n.delete(r.id) : n.add(r.id); setPicked(n); }} /></td>}
                     <td className="td whitespace-nowrap font-mono">{r.tc_code}</td>
                     <td className="td whitespace-pre-line">{r.description}</td>
                     <td className="td"><WhereChips row={r} /></td>

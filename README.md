@@ -1,4 +1,4 @@
-# TestDeck v1.7
+# TestDeck v2.0
 
 A free, open-source tool to **write manual test cases, run them with your team, and see the results**.
 
@@ -55,7 +55,7 @@ Words used in this guide:
 | Word | Meaning |
 |---|---|
 | **Terminal** | The black or blue window where you type commands. On Windows, press the Windows key, type `PowerShell`, press Enter. |
-| **Folder path** | The address of a folder, for example `C:\testDeck1.7`. |
+| **Folder path** | The address of a folder, for example `C:\testDeck2.0`. |
 | **SQL Server** | The database program that keeps all your test cases. |
 | **SSMS** | A free window onto SQL Server so you can look at your data (optional but handy). |
 
@@ -166,15 +166,15 @@ You must see `TcpTestSucceeded : True`.
 
 ## 6. Step D: unzip TestDeck
 
-1. Right-click `testDeck1.7.zip`, choose **Extract All**.
-2. Extract it to a short path such as `C:\`. You now have the folder `C:\testDeck1.7`.
+1. Right-click `testDeck2.0.zip`, choose **Extract All**.
+2. Extract it to a short path such as `C:\`. You now have the folder `C:\testDeck2.0`.
 3. Inside you will see the folders `client`, `server` and `db`.
 
-> **Important:** if you still have an older TestDeck folder, do not run commands inside it. Always work in `testDeck1.7`.
+> **Important:** if you still have an older TestDeck folder, do not run commands inside it. Always work in `testDeck2.0`.
 
 ## 7. Step E: tell TestDeck how to reach SQL Server
 
-1. Open the folder `C:\testDeck1.7\server`.
+1. Open the folder `C:\testDeck2.0\server`.
 2. Find the file `.env.example`. **Copy** it and name the copy `.env`.
    (If you cannot see file extensions: in File Explorer click **View**, then tick **File name extensions**. A file that starts with a dot is normal.)
 3. Open `.env` with **Notepad**.
@@ -203,7 +203,7 @@ Do this once.
 2. Install the server parts:
 
    ```
-   cd C:\testDeck1.7\server
+   cd C:\testDeck2.0\server
    npm install
    ```
 
@@ -211,7 +211,7 @@ Do this once.
 3. Install and build the screens:
 
    ```
-   cd C:\testDeck1.7\client
+   cd C:\testDeck2.0\client
    npm install
    npm run build
    ```
@@ -223,7 +223,7 @@ Do this once.
 1. In PowerShell:
 
    ```
-   cd C:\testDeck1.7\server
+   cd C:\testDeck2.0\server
    npm start
    ```
 
@@ -239,7 +239,7 @@ Do this once.
 **Optional: add sample data.** Open a second PowerShell window:
 
 ```
-cd C:\testDeck1.7\server
+cd C:\testDeck2.0\server
 npm run seed
 ```
 
@@ -256,7 +256,7 @@ This adds a few example test cases so you can try the app.
 If you forget the admin password, stop TestDeck (Ctrl+C) and run:
 
 ```
-cd C:\testDeck1.7\server
+cd C:\testDeck2.0\server
 npm run reset-admin
 ```
 
@@ -267,7 +267,7 @@ The password goes back to `Admin@123` and you must change it again.
 - **Start:** open PowerShell, then
 
   ```
-  cd C:\testDeck1.7\server
+  cd C:\testDeck2.0\server
   npm start
   ```
 
@@ -458,8 +458,42 @@ Give them to any role in Settings > Roles. Existing permissions are unchanged.
 - **Run and cycle ID** editing is a small window: it stops at 40 characters, refuses other characters and shows its message inside.
 - **Accessibility:** skip link, page language, dialog focus handling, labelled fields. A full WCAG audit has not been done.
 
+## 13C. What is new in v1.8
+
+- **Duplicate names:** creating or renaming a project, application or module with a name that already exists shows "Application name already exists in this project" (or the module / project version). An application name only has to be unique inside its project.
+- **Application is mandatory** for a test case (the field is marked * and the form will not save without it).
+- **Add test case from the tree:** hover an application, module or sub-module and press the small "new file" button. The form opens with that Application and Module shown and not editable.
+- **Labels:** the form now has separate *Application* and *Module / Sub-module* captions.
+- **Steps:** the Action and Expected result boxes grow with the text. Attachments of a step sit on their own line under it, so several files no longer disturb the layout.
+- **Attachments** can be added three ways: *Select a file*, drag and drop onto the box, or click the box and paste (Ctrl+V). Names show as the first 5 characters and an ellipsis (the full name appears on hover). Files other than images are downloaded so your computer opens them in the default app (a web page cannot start a program directly); images open in the browser.
+- **Attachment file names** are stored as `<project code>-<application short form>-<ddmmyyyyhhmmss>.<extension>` (`-2`, `-3`... if several arrive in the same second). Files uploaded before v1.8 keep their names.
+- **Bulk status:** tick test cases and choose *Set status...* > *Apply status*.
+- **Test suites** accept only test cases with the status **Reviewed**; the server enforces it.
+- **Grid:** the attachments column header is now **@** (and is hidden by default).
+
+## 13D. What is new in v1.9
+
+- **Log file:** the server writes everything (requests, sign-ins and failed sign-ins, settings changes, start-up, and every error with its exception and stack) to `server/logs/testdeck.log`. The file rotates at a set size (default 5 MB) and 10 files are kept (`testdeck.log`, `.1` ... `.9`). An admin changes both in **Settings > General > Log files**. `LOG_DIR` in `.env` moves the folder.
+- **SQL Server without TCP/IP:** set `MSSQL_PROTOCOL=pipe` (Named Pipes) or `memory` (Shared Memory, same computer) in `server\.env`. Works with the Windows login and with a SQL login. It needs `msnodesqlv8` and the ODBC driver. For a named instance also set `MSSQL_INSTANCE`; use `MSSQL_PIPE` for a custom pipe name. In SQL Server Configuration Manager enable *Named Pipes* or *Shared Memory* for the instance.
+- **Short names** of applications are unique inside a project. A new application gets the first three characters, with a number added if taken (ABC, ABC2). Migration 007 renumbers existing duplicates.
+- **Reviewer role:** the new permission *Set test cases to Reviewed* (admin, manager and the new **Reviewer** role have it). Nobody else can set a test case to Reviewed, in the form, in bulk or in an Excel import. Test suites accept only Reviewed test cases.
+- **Requirement ID** (optional, free text) on test suites; **User story link** (optional, Jira or other, http/https) on test cases with an *Open link* button.
+- **Bulk result status:** in a test cycle, tick test cases and choose a result (Pass, Fail ...). Locked results and ones assigned to someone else are skipped and counted.
+- **Test cases grid:** the attachments column header is a paper-clip symbol; the *More* pop-up closes when you click anywhere outside it or press Esc.
+- **Accessibility:** the page title names the page, image thumbnails carry the file name as alt text, and Tab now moves through every control in a dialog, including file pickers, and wraps around.
+- Already in v1.8: duplicate application and module errors, attachments (select, drag and drop, paste), file names, growing step boxes, mandatory application, add test case from the tree.
+
+## 13E. What is new in v2.0
+
+- **Test suites:** open a suite and the new *Test cases in this suite* list lets you tick cases and set their status in one go (only a reviewer can set Reviewed). Cases already in a suite may change status; only newly added cases must be Reviewed.
+- **Status lists:** *Settings > Testing > Environments* now has two lists you can add to and remove from: test case statuses and test result statuses (Pass, Fail ...). The statuses TestDeck relies on (Draft, Reviewed, Obsolete; Not Run, Running, Pass, Fail, Blocked) are fixed. A status that is in use cannot be removed. Extra result statuses can be chosen in the bulk result menu of a cycle and count as Not Run in the statistics.
+- **Languages:** the labels added in v1.7 to v1.9 are translated too (French, German, Spanish, Hindi, Portuguese, Italian, Japanese, Chinese). Not every label is translated; the rest shows in English.
+
 ## 14. Upgrading from an older version
 
+- **From v1.9:** extract v2.0 to a new folder, copy `server\.env` and `server\.secret`, restart. No new migration.
+- **From v1.8:** extract v1.9 to a new folder, copy `server\.env` and `server\.secret`, restart. Migration `007_v19.sql` is applied automatically.
+- **From v1.7:** extract v1.8 to a new folder, copy `server\.env` and `server\.secret`, restart. No new migration.
 - **From v1.6:** extract v1.7 to a new folder, copy `server\.env` and `server\.secret`, run Steps F and G. Migration `006_v17.sql` adds a language column.
 - **From v1.5:** extract v1.6 to a new folder, copy your old `server\.env` and `server\.secret` into its `server` folder, run Steps F and G. Migration `005_v16.sql` moves your applications into a "Default project" and keeps existing test case IDs. The `tc_prefix` general setting is no longer used for new IDs.
 - **From v1.4:** extract v1.6 to a new folder, copy your old `server\.env` (and `server\.secret` if present) into the new `server` folder, run Steps F and G. TestDeck applies `003_v15.sql` and `004_result_assignee.sql` by itself and keeps your data. Cycles that were already finished stay completed. Old runs have no assignee, so anyone with the Execute permission can still use them.
@@ -514,7 +548,7 @@ To see more details, look at the PowerShell window where `npm start` runs. Error
 ## 18. Folder map (for the curious)
 
 ```
-testDeck1.7
+testDeck2.0
   README.md          this guide
   db/migrations      database changes, applied automatically (001_init, 002_v14)
   db/seed.sql        sample data
@@ -525,7 +559,7 @@ testDeck1.7
   client/src/i18n    all the words on screen (en.js)
 ```
 
-Commands at a glance (all in `C:\testDeck1.7\server` unless noted):
+Commands at a glance (all in `C:\testDeck2.0\server` unless noted):
 
 | Command | What it does |
 |---|---|

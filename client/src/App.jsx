@@ -40,7 +40,7 @@ function Main() {
 
   const reloadConfig = useCallback(async () => setCfg(await api('/settings')), []);
   useEffect(() => { reloadConfig().catch(() => setError(t('app.unreachable'))); }, [reloadConfig]);
-  useEffect(() => { document.title = cfg.company_name; document.documentElement.lang = getLang(); }, [cfg.company_name]);
+  useEffect(() => { document.documentElement.lang = getLang(); }, []);
   useEffect(() => { applyTheme({ ...cfg.theme, ...(session?.theme || {}) }, dark); }, [cfg.theme, session?.theme, dark]);
   useEffect(() => { if (cfg.review.length) cacheTheme(cfg.theme); }, [cfg.theme, cfg.review.length]);
   useEffect(() => {
@@ -53,6 +53,11 @@ function Main() {
   useEffect(() => { api('/me').then((s) => { setSession(s); setSess(s); }).catch(() => setSess(null)); }, []);
 
   useEffect(() => { applySavedLang(session); }, [session]);
+  // The browser tab names the page. (Hooks must stay above the early returns below.)
+  useEffect(() => {
+    const sec = hash.split('/')[0], pg = PAGES.includes(sec) ? sec : PAGES.includes(session?.landing) ? session.landing : 'test-cases';
+    document.title = `${t(`nav.${pg}`)} · ${cfg.company_name}`;
+  }, [hash, session, cfg.company_name]);
   const logout = async () => { await api('/logout', 'POST').catch(() => {}); setSession(null); setSess(null); setChangingPw(false); location.hash = ''; };
 
   if (error) return <p className="m-8 rounded bg-red-50 p-4 text-red-800">{error}</p>;

@@ -1,0 +1,31 @@
+2027-01-02T08:37:20.830Z INFO  Applied 007_v19.sql
+2027-01-02T08:37:22.678Z INFO  Starting TestDeck, database sa@127.0.0.1:1433/testdeck
+2027-01-02T08:37:22.692Z INFO  API on http://localhost:4000  (database sa@127.0.0.1:1433/testdeck)
+2027-01-02T08:37:30.240Z INFO  GET /api/settings 200 162ms user=- ip=127.0.0.1
+2027-01-02T08:37:30.257Z INFO  GET /api/me 200 190ms user=admin ip=127.0.0.1
+2027-01-02T08:37:47.587Z INFO  GET /api/me 304 22ms user=admin ip=127.0.0.1
+2027-01-02T08:37:47.602Z INFO  GET /api/settings 304 42ms user=- ip=127.0.0.1
+2027-01-02T08:37:48.731Z INFO  GET /api/me 304 20ms user=admin ip=127.0.0.1
+2027-01-02T08:37:48.740Z INFO  GET /api/settings 304 32ms user=- ip=127.0.0.1
+2027-01-02T08:37:59.392Z INFO  GET /api/me 200 30ms user=admin ip=127.0.0.1
+2027-01-02T08:37:59.423Z INFO  GET /api/settings 200 63ms user=- ip=127.0.0.1
+2027-01-02T08:38:07.181Z INFO  GET /api/me 304 48ms user=admin ip=127.0.0.1
+2027-01-02T08:38:07.204Z INFO  GET /api/settings 304 77ms user=- ip=127.0.0.1
+2027-01-02T08:38:40.376Z INFO  GET /api/me 304 47ms user=admin ip=127.0.0.1
+2027-01-02T08:38:40.403Z INFO  GET /api/settings 304 79ms user=- ip=127.0.0.1
+2027-01-02T08:38:40.483Z INFO  GET /api/tree 304 51ms user=admin ip=127.0.0.1
+2027-01-02T08:38:40.692Z INFO  GET /api/dashboard 304 91ms user=admin ip=127.0.0.1
+2027-01-02T08:38:43.258Z INFO  GET /api/me 304 22ms user=admin ip=127.0.0.1
+2027-01-02T08:38:43.267Z INFO  GET /api/settings 304 35ms user=- ip=127.0.0.1
+2027-01-02T08:38:43.335Z INFO  GET /api/tree 304 21ms user=admin ip=127.0.0.1
+2027-01-02T08:38:43.387Z INFO  GET /api/dashboard 304 24ms user=admin ip=127.0.0.1
+2027-01-02T08:38:45.602Z INFO  GET /api/suites 200 26ms user=admin ip=127.0.0.1
+2027-01-02T08:38:48.120Z INFO  GET /api/lookups 304 71ms user=admin ip=127.0.0.1
+2027-01-02T08:38:48.303Z INFO  GET /api/test-cases/lite 200 46ms user=admin ip=127.0.0.1
+2027-01-02T08:38:54.092Z INFO  GET /api/test-cases/counts 304 23ms user=admin ip=127.0.0.1
+2027-01-02T08:38:54.110Z INFO  GET /api/lookups 304 42ms user=admin ip=127.0.0.1
+2027-01-02T08:38:54.508Z INFO  GET /api/test-cases 200 99ms user=admin ip=127.0.0.1
+2027-01-02T08:38:58.277Z INFO  GET /api/cycles 304 31ms user=admin ip=127.0.0.1
+2027-01-02T08:38:58.314Z INFO  GET /api/assignees 200 67ms user=admin ip=127.0.0.1
+2027-01-02T08:38:58.320Z INFO  GET /api/sprints 200 75ms user=admin ip=127.0.0.1
+2027-01-02T08:38:58.450Z INFO  GET /api/cycles/10/results 200 56ms user=admin ip=127.0.0.1

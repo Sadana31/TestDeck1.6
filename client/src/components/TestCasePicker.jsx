@@ -9,11 +9,11 @@ import Pagination from './Pagination.jsx';
 
 // Filterable, paged list of test cases with check boxes. selected is a Set of ids kept across pages and filters.
 // "Select all matching" takes every id that fits the filters (not only the visible page).
-export default function TestCasePicker({ selected, onChange, height = 'max-h-80' }) {
+export default function TestCasePicker({ selected, onChange, height = 'max-h-80', reviewedOnly = false }) {
   const st = useStructure();
   const { review } = useConfig();
   const { types } = useLookups();
-  const [f, setF] = useState({ search: '', type: '', status: '', application_id: '', module_id: '' });
+  const [f, setF] = useState({ search: '', type: '', status: reviewedOnly ? 'Reviewed' : '', application_id: '', module_id: '' });
   const [pg, setPg] = useState({ page: 1, size: 10 });
   const [data, setData] = useState({ rows: [], total: 0 });
   const qs = (extra = {}) => new URLSearchParams(Object.entries({ ...f, ...extra }).filter(([, v]) => v !== '' && v != null)).toString();
@@ -34,13 +34,14 @@ export default function TestCasePicker({ selected, onChange, height = 'max-h-80'
         <input className="input !w-48" placeholder={t('common.search')} value={f.search} onChange={(e) => setFilter('search', e.target.value)} />
         <select className="input !w-36" aria-label={t('tc.type')} value={f.type} onChange={(e) => setFilter('type', e.target.value)}>
           <option value="">{t('tc.allTypes')}</option>{types.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-        <select className="input !w-36" aria-label={t('tc.status')} value={f.status} onChange={(e) => setFilter('status', e.target.value)}>
-          <option value="">{t('tc.allStatuses')}</option>{review.map((s) => <option key={s.name} value={s.name}>{tStatus(s.name)}</option>)}</select>
+        {!reviewedOnly && <select className="input !w-36" aria-label={t('tc.status')} value={f.status} onChange={(e) => setFilter('status', e.target.value)}>
+          <option value="">{t('tc.allStatuses')}</option>{review.map((s) => <option key={s.name} value={s.name}>{tStatus(s.name)}</option>)}</select>}
         <select className="input !w-40" aria-label={t('tc.application')} value={f.application_id} onChange={(e) => setFilter('application_id', e.target.value)}>
           <option value="">{t('ms.application')}</option>{st.applications.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
         <select className="input !w-48" aria-label={t('tc.module')} value={f.module_id} disabled={!f.application_id} title={!f.application_id ? t('hint.pickApp') : undefined} onChange={(e) => setFilter('module_id', e.target.value)}>
           <option value="">{t('ms.noModule')}</option>{modules.map((m) => <option key={m.id} value={m.id}>{st.pathOf(m.id).join(' › ')}</option>)}</select>
       </div>
+      {reviewedOnly && <p className="hint">{t('suite.reviewedOnly')}</p>}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <button className="btn" type="button" disabled={!data.total} onClick={selectAll}>{t('pick.selectAll', { n: data.total })}</button>
         <button className="btn" type="button" disabled={!selected.size} onClick={() => onChange(new Set())}>{t('pick.clear')}</button>

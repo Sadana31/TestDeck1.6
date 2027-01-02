@@ -18,16 +18,29 @@ import { readdir, readFile } from 'node:fs/promises';
 
 const e = process.env;
 export const DB_NAME = e.MSSQL_DATABASE || 'testdeck';
-const hostPart = () => `${e.MSSQL_SERVER || 'localhost'}${e.MSSQL_INSTANCE ? '\\' + e.MSSQL_INSTANCE : ',' + Number(e.MSSQL_PORT || 1433)}`;
-const windowsConfig = (database) => ({
+// MSSQL_PROTOCOL: tcp (default), pipe (Named Pipes) or memory (Shared Memory, same computer). pipe and memory do not need TCP/IP
+// to be enabled in SQL Server; they use the ODBC driver (msnodesqlv8), with the Windows login or with MSSQL_USER / MSSQL_PASSWORD.
+const PROTOCOL = String(e.MSSQL_PROTOCOL || 'tcp').toLowerCase();
+const NO_TCP = PROTOCOL === 'pipe' || PROTOCOL === 'np' || PROTOCOL === 'memory' || PROTOCOL === 'lpc';
+const hostPart = () => {
+  const host = e.MSSQL_SERVER || 'localhost', inst = e.MSSQL_INSTANCE ? '\\' + e.MSSQL_INSTANCE : '';
+  if (PROTOCOL === 'memory' || PROTOCOL === 'lpc') return `lpc:${host === 'localhost' || host === '127.0.0.1' ? '(local)' : host}${inst}`;
+  if (PROTOCOL === 'pipe' || PROTOCOL === 'np') {
+    if (e.MSSQL_PIPE) return `np:${e.MSSQL_PIPE}`; // for example \\.\pipe\MSSQL$SQLEXPRESS\sql\query
+    const h = host === 'localhost' || host === '127.0.0.1' ? '.' : host;
+    return `np:\\\\${h}\\pipe\\${e.MSSQL_INSTANCE ? `MSSQL$${e.MSSQL_INSTANCE}\\sql\\query` : 'sql\\query'}`;
+  }
+  return `${host}${inst || ',' + Number(e.MSSQL_PORT || 1433)}`;
+};
+const odbcConfig = (database, integrated) => ({
   server: e.MSSQL_SERVER || 'localhost',
   database,
   driver: 'msnodesqlv8',
-  connectionString: `Driver={${e.MSSQL_ODBC_DRIVER || 'ODBC Driver 17 for SQL Server'}};Server=${hostPart()};Database=${database};Trusted_Connection=Yes;Encrypt=${e.MSSQL_ENCRYPT === 'true' ? 'Yes' : 'No'};TrustServerCertificate=Yes;`,
+  connectionString: `Driver={${e.MSSQL_ODBC_DRIVER || 'ODBC Driver 17 for SQL Server'}};Server=${hostPart()};Database=${database};${integrated ? 'Trusted_Connection=Yes;' : `Uid=${e.MSSQL_USER || 'sa'};Pwd=${e.MSSQL_PASSWORD || ''};`}Encrypt=${e.MSSQL_ENCRYPT === 'true' ? 'Yes' : 'No'};TrustServerCertificate=Yes;`,
   pool: { max: 10 },
   requestTimeout: 60000,
 });
-const config = (database) => WINDOWS_AUTH ? windowsConfig(database) : ({
+const config = (database) => (WINDOWS_AUTH || NO_TCP) ? odbcConfig(database, WINDOWS_AUTH) : ({
   server: e.MSSQL_SERVER || 'localhost',
   ...(e.MSSQL_INSTANCE ? {} : { port: Number(e.MSSQL_PORT || 1433) }),
   user: e.MSSQL_USER || 'sa',
@@ -38,7 +51,7 @@ const config = (database) => WINDOWS_AUTH ? windowsConfig(database) : ({
   requestTimeout: 60000,
 });
 export const describeConnection = () =>
-  `${WINDOWS_AUTH ? 'Windows login (' + (e.USERDOMAIN ? e.USERDOMAIN + '\\' : '') + (e.USERNAME || 'current user') + ')' : e.MSSQL_USER || 'sa'}@${e.MSSQL_SERVER || 'localhost'}${e.MSSQL_INSTANCE ? '\\' + e.MSSQL_INSTANCE : ':' + (e.MSSQL_PORT || 1433)}/${DB_NAME}`;
+  `${NO_TCP ? `[${PROTOCOL} protocol, no TCP/IP] ` : ''}${WINDOWS_AUTH ? 'Windows login (' + (e.USERDOMAIN ? e.USERDOMAIN + '\\' : '') + (e.USERNAME || 'current user') + ')' : e.MSSQL_USER || 'sa'}@${e.MSSQL_SERVER || 'localhost'}${e.MSSQL_INSTANCE ? '\\' + e.MSSQL_INSTANCE : ':' + (e.MSSQL_PORT || 1433)}/${DB_NAME}`;
 
 let pool;
 
@@ -79,7 +92,7 @@ export async function connect() {
   let last;
   for (const win of order) {
     try {
-      sql = await driver(win); WINDOWS_AUTH = win;
+      sql = await driver(win || NO_TCP); WINDOWS_AUTH = win;
       const master = await new sql.ConnectionPool(config('master')).connect();
       try {
         const r = await master.request().input('n', sql.NVarChar(128), DB_NAME).query('SELECT DB_ID(@n) AS id');
