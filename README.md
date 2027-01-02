@@ -1,4 +1,4 @@
-# TestDeck v2.0
+# TestKindle1.8
 
 A free, open-source tool to **write manual test cases, run them with your team, and see the results**.
 
